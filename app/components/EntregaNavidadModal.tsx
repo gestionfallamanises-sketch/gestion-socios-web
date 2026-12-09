@@ -1,6 +1,6 @@
 
 "use client";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 
 function contarNumeros(texto: string): number | null {
   if (!texto?.trim()) return 0;
@@ -36,48 +36,96 @@ function escribirFilas(filas: FilaIntervalo[]): string {
     : "").filter(Boolean).join(", ");
 }
 
-function EditorIntervalos({ serie, onChange }: {
+function EditorIntervalos({ serie, onChange, precio, modo = "entrega", cantidadManual = 0, onCantidadManual }: {
   serie: string;
   onChange: (serie: string) => void;
+  precio: number;
+  modo?: "entrega" | "devolucion";
+  cantidadManual?: number;
+  onCantidadManual?: (cantidad: number) => void;
 }) {
   const [filas, setFilas] = useState<FilaIntervalo[]>(() => leerFilas(serie));
+  const refsDesde = useRef<Array<HTMLInputElement | null>>([]);
+  const enfocarUltimo = useRef(false);
 
-  // Permite cambiar de entrega en el historial sin arrastrar filas de otra.
-  // Conserva las filas vacías que el usuario acaba de añadir.
+  // Al cambiar de entrega, recuperar la serie guardada.
   useEffect(() => {
     if (escribirFilas(filas) !== (serie || "").trim()) {
       setFilas(leerFilas(serie));
     }
   }, [serie]);
 
+  useEffect(() => {
+    if (enfocarUltimo.current) {
+      enfocarUltimo.current = false;
+      refsDesde.current[filas.length - 1]?.focus();
+    }
+  }, [filas.length]);
+
   function actualizar(nuevas: FilaIntervalo[]) {
     setFilas(nuevas);
     onChange(escribirFilas(nuevas));
   }
-
   return (
-    <div className="space-y-1">
-      {filas.map((fila, i) => (
-        <div key={i} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_26px] gap-2 items-end">
-          <div>
-            {i === 0 && <label className="mb-1 block text-[11px] font-semibold text-zinc-600">Desde</label>}
-            <input type="text" inputMode="numeric" value={fila.desde} placeholder="0001"
-              onChange={e => actualizar(filas.map((f, n) => n === i ? {...f, desde: e.target.value} : f))}
+    <div className="space-y-1.5">
+      <div className="grid grid-cols-[64px_minmax(0,1fr)_minmax(0,1fr)_83px_20px] items-center gap-1.5">
+        <span className="text-[11px] font-semibold text-zinc-600">Papeletas</span>
+        <span className="text-[11px] font-semibold text-zinc-600">Desde</span>
+        <span className="text-[11px] font-semibold text-zinc-600">Hasta</span>
+        <span className="text-right text-[11px] font-semibold text-zinc-600">Importe</span>
+        <span />
+        {filas.map((fila, i) => {
+          const desde = /^\d+$/.test(fila.desde.trim()) ? Number(fila.desde.trim()) : null;
+          const hasta = fila.hasta.trim()
+            ? (/^\d+$/.test(fila.hasta.trim()) ? Number(fila.hasta.trim()) : null)
+            : desde;
+          const tieneSeries = Boolean(serie.trim());
+          const calculada = desde !== null && hasta !== null && hasta >= desde ? hasta - desde + 1 : 0;
+          // Sin números de serie, se conserva la cantidad manual de antes.
+          const cantidad = !tieneSeries && i === 0 ? Math.max(0, cantidadManual) : calculada;
+          const importe = (modo === "devolucion" ? -1 : 1) * cantidad * precio;
+          return <React.Fragment key={i}>
+            <input type="number" min={0} step={1} value={cantidad}
+              readOnly={tieneSeries || i > 0}
+              onChange={e => {
+                if (!tieneSeries && i === 0) onCantidadManual?.(Math.max(0, Math.trunc(Number(e.target.value) || 0)));
+              }}
+              title={tieneSeries ? "Cantidad calculada a partir de los números" : "Cantidad de papeletas (puedes introducirla sin numeración)"}
+              aria-label={`Papeletas ${modo} intervalo ${i+1}`}
+              className={`w-full min-w-0 border border-zinc-300 px-1.5 py-1.5 text-center text-xs tabular-nums ${tieneSeries || i > 0 ? "bg-zinc-100" : "bg-white"}`} />
+            <input ref={el => { refsDesde.current[i] = el; }} type="text" inputMode="numeric"
+              value={fila.desde} placeholder="0001" aria-label={`${modo} desde ${i+1}`}
+              onChange={e => actualizar(filas.map((f,n)=>n===i?{...f,desde:e.target.value}:f))}
               className="w-full min-w-0 border border-zinc-300 bg-white px-2 py-1.5 text-sm" />
-          </div>
-          <div>
-            {i === 0 && <label className="mb-1 block text-[11px] font-semibold text-zinc-600">Hasta</label>}
             <input type="text" inputMode="numeric" value={fila.hasta} placeholder="Opcional"
-              onChange={e => actualizar(filas.map((f, n) => n === i ? {...f, hasta: e.target.value} : f))}
+              aria-label={`${modo} hasta ${i+1}`}
+              onChange={e => actualizar(filas.map((f,n)=>n===i?{...f,hasta:e.target.value}:f))}
               className="w-full min-w-0 border border-zinc-300 bg-white px-2 py-1.5 text-sm" />
-          </div>
-          {i > 0 ? <button type="button" title="Quitar intervalo"
-            onClick={() => actualizar(filas.filter((_, n) => n !== i))}
-            className="h-8 text-red-800 hover:bg-red-50">×</button> : <div />}
-        </div>
-      ))}
-      <button type="button" onClick={() => setFilas([...filas, { desde: "", hasta: "" }])}
-        className="mt-1 text-[11px] font-semibold text-red-900 hover:underline">+ Añadir intervalo</button>
+            <input type="text" readOnly value={`${importe.toFixed(2)} €`}
+              aria-label={`Importe ${modo} intervalo ${i+1}`}
+              className={`w-full min-w-0 border border-zinc-300 bg-zinc-100 px-1 py-1.5 text-right text-xs tabular-nums ${modo === "devolucion" && importe < 0 ? "text-red-700" : "text-zinc-700"}`} />
+            {(modo === "devolucion" || i > 0) ? (
+              <button
+                type="button"
+                title="Quitar intervalo"
+                aria-label={`Quitar intervalo ${i + 1} de ${modo === "devolucion" ? "devoluciones" : "entregas"}`}
+                onClick={() => {
+                  const restantes = filas.filter((_, n) => n !== i);
+                  // Conservar una fila vacía para poder registrar otra devolución.
+                  // onChange("") restablece cantidad e importe de la devolución a cero.
+                  actualizar(restantes.length ? restantes : [{ desde: "", hasta: "" }]);
+                }}
+                className="h-8 text-red-800 hover:bg-red-50"
+              >×</button>
+            ) : <span />}
+          </React.Fragment>;
+        })}
+      </div>
+      <button type="button"
+        onClick={()=>{enfocarUltimo.current=true;setFilas(a=>[...a,{desde:"",hasta:""}]);}}
+        className="text-[11px] font-semibold text-red-900 hover:underline">
+        + Añadir intervalo
+      </button>
     </div>
   );
 }
@@ -113,6 +161,8 @@ editarPago,
 eliminarPago,
       } = props;
 
+  // Las series devueltas forman parte del mismo movimiento que se edita.
+  // Así se guardan junto a los recuentos en una sola actualización.
   const [cobrarAhora, setCobrarAhora] = useState(false);
   const [importeManual, setImporteManual] = useState("");
   const [fechaCobro, setFechaCobro] = useState(new Date().toISOString().slice(0,10));
@@ -276,43 +326,57 @@ eliminarPago,
     <p className="mt-1 text-[11px] text-zinc-500">Para vender papeletas sueltas, escribe aquí el nombre y registra cada número individual.</p>
   </div>
 
-{/* PAPELETAS FALLA + VIRGEN */}
+{/* Falla y Virgen: entrega y devolución, formato compacto en casillas */}
 <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
   {([
-    { titulo: "Falla", serie: "SerieFalla", papeletas: "PapeletasFalla", devueltas: "DevueltasFalla" },
-    { titulo: "Virgen", serie: "SerieVirgen", papeletas: "PapeletasVirgen", devueltas: "DevueltasVirgen" },
+    { titulo:"Falla",serie:"SerieFalla",papeletas:"PapeletasFalla",devueltas:"DevueltasFalla",serieDevuelta:"SerieDevueltaFalla", precio:Number(precioFalla) },
+    { titulo:"Virgen",serie:"SerieVirgen",papeletas:"PapeletasVirgen",devueltas:"DevueltasVirgen",serieDevuelta:"SerieDevueltaVirgen", precio:Number(precioVirgen) },
   ] as const).map(tipo => (
-    <div key={tipo.titulo} className="rounded border border-zinc-200 bg-zinc-50/40 p-3">
-      <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-700">{tipo.titulo}</div>
-      <div className="grid grid-cols-[78px_78px_minmax(0,1fr)] gap-2 items-start">
-        <div>
-          <label className="mb-1 block text-[11px] font-semibold text-zinc-600">Papeletas</label>
-          <input type="number" min={0} value={entrega[tipo.papeletas] ?? 0}
-            onChange={e => setEntrega((anterior: any) => ({...anterior, [tipo.papeletas]: Number(e.target.value)}))}
-            className="w-full min-w-0 border border-zinc-300 bg-white px-2 py-1.5 text-sm" />
-        </div>
-        <div>
-          <label className="mb-1 block text-[11px] font-semibold text-zinc-600">Devueltas</label>
-          <input type="number" min={0} value={entrega[tipo.devueltas] ?? 0}
-            onChange={e => setEntrega((anterior: any) => ({...anterior, [tipo.devueltas]: Number(e.target.value)}))}
-            className="w-full min-w-0 border border-zinc-300 bg-white px-2 py-1.5 text-sm" />
-        </div>
-        <EditorIntervalos serie={entrega[tipo.serie] || ""}
-          onChange={serie => {
-            const cantidad = contarNumeros(serie);
-            setEntrega((anterior: any) => ({...anterior, [tipo.serie]: serie,
-              ...(cantidad !== null ? {[tipo.papeletas]: cantidad} : {})}));
+    <div key={tipo.titulo} className="min-w-0 rounded border border-zinc-200 bg-zinc-50/40 p-3">
+      <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-zinc-700">{tipo.titulo}</div>
+      <EditorIntervalos serie={entrega[tipo.serie] || ""} precio={tipo.precio}
+        cantidadManual={Number(entrega[tipo.papeletas] || 0)}
+        onCantidadManual={cantidad=>setEntrega((anterior:any)=>({...anterior,[tipo.papeletas]:cantidad}))}
+        onChange={serie=>{
+          const cantidad=contarNumeros(serie);
+          setEntrega((anterior:any)=>({...anterior,[tipo.serie]:serie,...(serie.trim() && cantidad!==null?{[tipo.papeletas]:cantidad}:{})}));
+        }} />
+      {Boolean(movimientoEditando?.ID) && (
+      <div className="mt-2 border-t border-zinc-200 pt-2">
+        <div className="mb-1.5 text-[11px] font-semibold uppercase text-zinc-600">Devueltas</div>
+        <EditorIntervalos serie={entrega[tipo.serieDevuelta] || ""} modo="devolucion" precio={tipo.precio}
+          cantidadManual={Number(entrega[tipo.devueltas] || 0)}
+          onCantidadManual={cantidad=>setEntrega((anterior:any)=>({...anterior,[tipo.devueltas]:cantidad}))}
+          onChange={serie=>{
+            const cantidad=contarNumeros(serie);
+            setEntrega((anterior:any)=>({
+              ...anterior,
+              [tipo.serieDevuelta]: serie,
+              [tipo.devueltas]: cantidad !== null ? cantidad : anterior[tipo.devueltas],
+            }));
           }} />
+        {Number(entrega[tipo.devueltas]||0)>0 && !String(entrega[tipo.serieDevuelta] || "").trim() && (
+          <p className="mt-1 text-[11px] text-amber-700">
+            Hay {Number(entrega[tipo.devueltas])} devoluciones históricas sin numeración registrada.
+          </p>
+        )}
       </div>
+      )}
     </div>
   ))}
 </div>
+{!movimientoEditando && (
+  <p className="mt-1.5 text-[11px] text-zinc-500">
+    Para registrar una devolución, abre la entrega original y pulsa «Editar» en su historial.
+  </p>
+)}
 
 {!movimientoEditando && (
   <div className="mt-2 flex flex-wrap items-center gap-3 rounded border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs">
     <label className="flex items-center gap-2 font-medium">
       <input type="checkbox" checked={cobrarAhora} onChange={(e) => setCobrarAhora(e.target.checked)} /> Cobrar ahora
     </label>
+    <span className="ml-auto font-semibold tabular-nums text-zinc-800">Total a cobrar: {totalNuevaEntrega.toFixed(2)} €</span>
     {cobrarAhora && <>
       <label>Importe € <input type="number" min={0.01} step="0.01" value={importeManual === "" ? totalNuevaEntrega.toFixed(2) : importeManual}
         onChange={(e) => setImporteManual(e.target.value)} className="ml-1 w-24 border border-zinc-300 px-2 py-1" /></label>
@@ -323,7 +387,8 @@ eliminarPago,
 <div className="mt-3 flex justify-end">
   <button
     type="button"
-    onClick={async () => { const ok = await guardarEntrega(cobrarAhora && !movimientoEditando ? { importe: importeCobro, fecha: fechaCobro } : null); if (ok) { setCobrarAhora(false); setImporteManual(""); } }}
+    onClick={async () => {
+      const ok = await guardarEntrega(cobrarAhora && !movimientoEditando ? { importe: importeCobro, fecha: fechaCobro } : null); if (ok) { setCobrarAhora(false); setImporteManual(""); } }}
     className="rounded bg-red-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-red-950"
   >
     {movimientoEditando

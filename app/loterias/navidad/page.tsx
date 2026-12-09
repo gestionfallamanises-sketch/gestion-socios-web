@@ -26,10 +26,12 @@ const entregaVacia = {
   PapeletasFalla: 0,
   DevueltasFalla: 0,
   SerieFalla: "",
+  SerieDevueltaFalla: "",
 
   PapeletasVirgen: 0,
   DevueltasVirgen: 0,
   SerieVirgen: "",
+  SerieDevueltaVirgen: "",
 
   Recibo: "",
   Observaciones: "",
@@ -764,6 +766,23 @@ setCargando(false);
     }
   }
 
+  // Una devolución debe corresponder a la entrega original, no a otra
+  // entrega nueva ni a un número que ya se devolvió en esa misma línea.
+  const devueltaFallaSerie = analizarSeries(entrega.SerieDevueltaFalla || "");
+  const devueltaVirgenSerie = analizarSeries(entrega.SerieDevueltaVirgen || "");
+  if (devueltaFallaSerie.error || devueltaVirgenSerie.error) {
+    alert("Numeración devuelta incorrecta: " + (devueltaFallaSerie.error || devueltaVirgenSerie.error));
+    return false;
+  }
+  if (Number(entrega.DevueltasFalla || 0) !== devueltaFallaSerie.cantidad ||
+      Number(entrega.DevueltasVirgen || 0) !== devueltaVirgenSerie.cantidad) {
+    alert("La cantidad devuelta debe coincidir con la numeración devuelta de Falla y Virgen.");
+    return false;
+  }
+  if ((devueltaFallaSerie.cantidad > 0 || devueltaVirgenSerie.cantidad > 0) && !movimientoEditando?.ID) {
+    alert("Para devolver papeletas, abre el movimiento original desde el Historial de entregas y pulsa Editar. No crees una entrega nueva.");
+    return false;
+  }
   const papeletasFalla = Number(entrega.PapeletasFalla || 0);
   const devueltasFalla = Number(entrega.DevueltasFalla || 0);
 
@@ -900,10 +919,12 @@ const datosMovimiento = {
   PapeletasFalla: papeletasFalla,
   DevueltasFalla: devueltasFalla,
   SerieFalla: entrega.SerieFalla || null,
+  SerieDevueltaFalla: entrega.SerieDevueltaFalla || null,
 
   PapeletasVirgen: papeletasVirgen,
   DevueltasVirgen: devueltasVirgen,
   SerieVirgen: entrega.SerieVirgen || null,
+  SerieDevueltaVirgen: entrega.SerieDevueltaVirgen || null,
 
   Recibo: entrega.Recibo || null,
   Observaciones: entrega.Observaciones || null,
@@ -1353,6 +1374,7 @@ configuracion.BeneficioPapeletaVirgen;
         movimiento.DevueltasFalla || 0
       ),
       SerieFalla: movimiento.SerieFalla || "",
+      SerieDevueltaFalla: movimiento.SerieDevueltaFalla || "",
   
       PapeletasVirgen: Number(
         movimiento.PapeletasVirgen || 0
@@ -1361,6 +1383,7 @@ configuracion.BeneficioPapeletaVirgen;
         movimiento.DevueltasVirgen || 0
       ),
       SerieVirgen: movimiento.SerieVirgen || "",
+      SerieDevueltaVirgen: movimiento.SerieDevueltaVirgen || "",
   
       Recibo: movimiento.Recibo || "",
       Observaciones: movimiento.Observaciones || "",
@@ -1694,12 +1717,16 @@ const pendienteB = Math.max(
           vendidasFalla: movimiento.vendidasFalla,
           serieFalla:
             movimiento.movimiento.SerieFalla || "",
+          serieDevueltaFalla:
+            movimiento.movimiento.SerieDevueltaFalla || "",
     
           entregadasVirgen: movimiento.entregadasVirgen,
           devueltasVirgen: movimiento.devueltasVirgen,
           vendidasVirgen: movimiento.vendidasVirgen,
           serieVirgen:
             movimiento.movimiento.SerieVirgen || "",
+          serieDevueltaVirgen:
+            movimiento.movimiento.SerieDevueltaVirgen || "",
     
           vendidasTotal: movimiento.vendidasTotal,
     
@@ -1777,6 +1804,12 @@ const pendienteB = Math.max(
         ancho: 18,
         tipo: "texto",
       },
+      {
+        titulo: "Falla - Serie devuelta",
+        campo: "serieDevueltaFalla",
+        ancho: 24,
+        tipo: "texto",
+      },
 
       // VIRGEN
       {
@@ -1801,6 +1834,12 @@ const pendienteB = Math.max(
         titulo: "Virgen - Serie",
         campo: "serieVirgen",
         ancho: 18,
+        tipo: "texto",
+      },
+      {
+        titulo: "Virgen - Serie devuelta",
+        campo: "serieDevueltaVirgen",
+        ancho: 24,
         tipo: "texto",
       },
 
