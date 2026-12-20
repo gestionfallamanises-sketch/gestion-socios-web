@@ -34,7 +34,8 @@ export async function proxy(request: NextRequest) {
   const isLoginPage = request.nextUrl.pathname.startsWith("/login");
   const isMonederoPublico =
   request.nextUrl.pathname === "/mi-monedero" ||
-  request.nextUrl.pathname.startsWith("/mi-monedero/");
+  request.nextUrl.pathname.startsWith("/mi-monedero/") ||
+  request.nextUrl.pathname === "/monedero/cobrar";
 
   if (
     process.env.NODE_ENV === "production" &&
