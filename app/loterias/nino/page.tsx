@@ -2617,6 +2617,7 @@ movimientoEditando={movimientoEditando}
         <span className="text-zinc-700">Total entregado: <strong className="text-zinc-900">{euros(totalEntregadoSocios)}</strong></span>
         <span className="text-zinc-700">Cobrado: <strong className="text-green-700">{euros(importePagado)}</strong></span>
         <span className="text-zinc-700">Pendiente: <strong className={pendienteCobro > 0 ? "text-red-700" : "text-green-700"}>{euros(pendienteCobro)}</strong></span>
+        <span className="text-zinc-700">Beneficio total: <strong className="text-green-700">{euros(beneficioSociosFalla + beneficioSociosVirgen)}</strong></span>
       </span>
     </button>
     {resumenSociosAbierto && (
