@@ -76,6 +76,10 @@ export default function ControlSeriesModal({ abierto, onClose, sorteo, ejercicio
   entregas: any[];
   socios: any[];
 }) {
+  const esNino = sorteo.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim() === "nino";
+  const tablaRotas = esNino ? "LOTERIA_NINO_ROTAS" : "LOTERIA_NAVIDAD_ROTAS";
+  const rpcMarcar = esNino ? "nino_marcar_rotas" : "navidad_marcar_rotas";
+  const rpcDesmarcar = esNino ? "nino_desmarcar_rotas" : "navidad_desmarcar_rotas";
   const [tipo, setTipo] = useState<"FALLA" | "VIRGEN">("FALLA");
   const [rotas, setRotas] = useState<Rota[]>([]);
   const [inicioRota, setInicioRota] = useState("");
@@ -90,7 +94,7 @@ export default function ControlSeriesModal({ abierto, onClose, sorteo, ejercicio
     setCargandoRotas(true);
     setErrorRotas("");
     const { data, error } = await (supabase as any)
-      .from("LOTERIA_NAVIDAD_ROTAS")
+      .from(tablaRotas)
       .select("ID, Ejercicio, Tipo, SerieDesde, SerieHasta, Observaciones")
       .eq("Ejercicio", ejercicio)
       .order("SerieDesde", { ascending: true });
@@ -103,8 +107,9 @@ export default function ControlSeriesModal({ abierto, onClose, sorteo, ejercicio
   }
 
   useEffect(() => {
+    setRotas([]);
     if (abierto && ejercicio) void cargarRotas();
-  }, [abierto, ejercicio]);
+  }, [abierto, ejercicio, tablaRotas]);
 
   const datos = useMemo(() => {
     const emisiones: Intervalo[] = [];
@@ -180,7 +185,7 @@ export default function ControlSeriesModal({ abierto, onClose, sorteo, ejercicio
     }
     if (!window.confirm(`¿Marcar como rotas ${hasta-desde+1} papeletas ${tipo} (${desde}–${hasta})? No podrán volver a venderse.`)) return;
     setGuardandoRota(true);
-    const { error } = await (supabase as any).rpc("navidad_marcar_rotas", {
+    const { error } = await (supabase as any).rpc(rpcMarcar, {
       p_ejercicio: ejercicio, p_tipo: tipo, p_desde: desde, p_hasta: hasta,
       p_observaciones: observacionesRota.trim() || null,
     });
@@ -196,7 +201,7 @@ export default function ControlSeriesModal({ abierto, onClose, sorteo, ejercicio
   async function desmarcarRota(id: number) {
     if (!window.confirm("¿Anular esta clasificación de papeletas rotas? Volverán a quedar sin asignar.")) return;
     setGuardandoRota(true);
-    const { error } = await (supabase as any).rpc("navidad_desmarcar_rotas", { p_id: id });
+    const { error } = await (supabase as any).rpc(rpcDesmarcar, { p_id: id });
     setGuardandoRota(false);
     if (error) { alert(error.message); return; }
     await cargarRotas();
