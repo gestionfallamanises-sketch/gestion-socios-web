@@ -18,6 +18,8 @@ type Props = {
   cuota?: Objeto | null;
   textoPagador?: string;
   pagadoresExtra?: Objeto[];
+  contabilidadV2?: boolean;
+  actualizado?:()=>void;
   loteria?: { falla: number; virgen: number; navidad: number; nino: number; responsable: string };
 };
 
@@ -27,7 +29,7 @@ const esSi = (v: unknown) => v === true || v === 1 || ["true", "si", "sí", "1",
 const campoClase = "w-full min-w-0 border border-zinc-300 bg-white px-2 py-1.5 text-sm outline-none focus:border-red-900";
 const boton = "bg-red-900 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50";
 
-export default function EdicionFichaSocio({ seccion, numcens, estado, socio, banco, formaPago, cuota, textoPagador, pagadoresExtra = [], loteria }: Props) {
+export default function EdicionFichaSocio({ seccion, numcens, estado, socio, banco, formaPago, cuota, textoPagador, pagadoresExtra = [], loteria, contabilidadV2=false, actualizado }: Props) {
   const router = useRouter();
   const [editando, setEditando] = useState(false);
   const [guardando, setGuardando] = useState(false);
@@ -54,7 +56,7 @@ export default function EdicionFichaSocio({ seccion, numcens, estado, socio, ban
     if (seccion !== "pago" || !cuota?.Ejercicio) return;
     let vigente = true;
     supabase.from("TIPOS_CUOTA")
-      .select("IDCuota,Importe,Ejercicio")
+      .select("IDCuota,Importe,Ejercicio,Descripcion,CodigoCuota")
       .eq("Ejercicio", cuota.Ejercicio)
       .order("IDCuota", {ascending:true})
       .then(({data,error}) => { if (vigente) { if (error) setError(error.message); else setTarifas(data || []); } });
@@ -130,7 +132,7 @@ export default function EdicionFichaSocio({ seccion, numcens, estado, socio, ban
         const cambioPlazos = metodo === "Banco" && (cambioMetodo || plazos !== (Number(formaPago?.NumeroPlazos) || 1));
 
         // Los cambios económicos (tarifa, método y plazos) se guardan juntos en una transacción SQL.
-        const cambioEconomico = cambioTarifa || cambioMetodo || cambioPlazos;
+        const cambioEconomico = (!contabilidadV2||!!cuota?.IDCuotaV2) && (cambioTarifa || cambioMetodo || cambioPlazos);
         if (cambioEconomico && (extrasCambiados || Object.keys(update).length)) {
           throw new Error("Guarda primero los datos bancarios o pagadores; tarifa, forma de pago y plazos se guardan juntos.");
         }
@@ -138,18 +140,32 @@ export default function EdicionFichaSocio({ seccion, numcens, estado, socio, ban
           throw new Error("Guarda los datos bancarios y los pagadores especiales por separado.");
         }
         if (cambioEconomico) {
+          if (contabilidadV2&&!cuota?.IDCuotaV2) throw new Error("El socio no tiene cuota V2. No se modificará el sistema anterior.");
           if (!tarifas.some(t => String(t.IDCuota) === tarifaElegida)) {
             throw new Error("Selecciona una tarifa válida del ejercicio 2027.");
           }
           const auth = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!);
-          const {error: err} = await auth.rpc("actualizar_tarifa_y_forma_pago_socio", {
-            p_numcens: numcens,
-            p_ejercicio: Number(cuota?.Ejercicio),
-            p_idcuota: tarifaElegida,
-            p_metodo: metodo,
-            p_numero_plazos: metodo === "Efectivo" ? 1 : plazos,
-          });
-          if (err) throw err;
+          if(contabilidadV2){
+            const tarifa=tarifas.find(t=>String(t.IDCuota)===tarifaElegida);
+            if(cambioTarifa&&!window.confirm("¿Cambiar la tarifa a "+(tarifa?.Descripcion||tarifaElegida)+" · "+Number(tarifa?.Importe||0).toFixed(2)+" €? Se conservan los cobros y recibos registrados.")){
+              setGuardando(false);return;
+            }
+            const {data,error:err}=await (auth as any).rpc("contabilidad_v2_cambiar_cuota",{
+              p_ejercicio:Number(cuota?.Ejercicio),p_id_cuota:Number(cuota?.IDCuotaV2),
+              p_id_tarifa:tarifaElegida,p_tarifa_anterior:cuota?.IDCuota??null,p_importe_anterior:cuota?.Importe,
+              ...(cambioTarifa?{p_importe_tarifa_esperado:tarifa?.Importe}:{}),
+              ...(cambioMetodo||cambioPlazos?{p_metodo:metodo,p_numero_plazos:metodo==="Efectivo"?1:plazos,
+                p_metodo_anterior:formaPago?.Metodo??null,p_plazos_anteriores:formaPago?.NumeroPlazos??null}:{})
+            });
+            if(err)throw err;
+            if(Number(data?.reserva)>0)window.alert("Cuota actualizada. Revisa los recibos de la remesa pendiente antes de enviarla.");
+          }else{
+            const {error:err}=await auth.rpc("actualizar_tarifa_y_forma_pago_socio",{
+              p_numcens:numcens,p_ejercicio:Number(cuota?.Ejercicio),p_idcuota:tarifaElegida,
+              p_metodo:metodo,p_numero_plazos:metodo==="Efectivo"?1:plazos
+            });
+            if(err)throw err;
+          }
         }
         if (Object.keys(update).length > 0) {
           const consulta = banco
@@ -185,6 +201,7 @@ export default function EdicionFichaSocio({ seccion, numcens, estado, socio, ban
         }
       }
       setEditando(false);
+      actualizado?.();
       router.refresh();
     } catch (e: unknown) {
       const err = e as {
@@ -272,20 +289,20 @@ export default function EdicionFichaSocio({ seccion, numcens, estado, socio, ban
       <div className="grid grid-cols-2 lg:grid-cols-12">
         <div className="min-w-0 lg:col-span-2">{celda("Cuota", cuota?.Importe != null ? Number(cuota.Importe).toFixed(2) + " €" : "-")}</div>
         <div className="min-w-0 lg:col-span-3">{bloque("Tarifa", editando
-          ? <select aria-label="Tarifa" className={campoClase} value={tarifaElegida} onChange={e => setTarifaElegida(e.target.value)}>
+          ? <select aria-label="Tarifa" disabled={contabilidadV2&&!cuota?.IDCuotaV2} className={campoClase} value={tarifaElegida} onChange={e => setTarifaElegida(e.target.value)}>
             <option value="">Seleccionar tarifa</option>
-            {tarifas.map(t => <option value={String(t.IDCuota)} key={t.IDCuota}>{t.IDCuota} · {Number(t.Importe || 0).toFixed(2)} €</option>)}
+            {tarifas.map(t => <option value={String(t.IDCuota)} key={t.IDCuota}>{t.Descripcion||t.CodigoCuota||t.IDCuota} · {Number(t.Importe || 0).toFixed(2)} €</option>)}
             {tarifaElegida && !tarifas.some(t=>String(t.IDCuota)===tarifaElegida) && <option value={tarifaElegida}>Tarifa actual ({tarifaElegida})</option>}
           </select> : (cuota?.Descripcion || cuota?.TipoCuota || cuota?.IDCuota || "-"))}</div>
         <div className={(editando ? metodo === "Banco" : esBanco) ? "min-w-0 lg:col-span-4" : "min-w-0 lg:col-span-5"}>{celda("IBAN", banco?.IBAN, "IBAN", "banco")}</div>
         <div className="min-w-0 lg:col-span-2">{bloque("Forma", editando
-          ? <select aria-label="Forma de pago" value={metodo} onChange={e => setMetodo(e.target.value as "Banco" | "Efectivo")} className={campoClase}>
+          ? <select aria-label="Forma de pago" disabled={contabilidadV2&&!cuota?.IDCuotaV2} value={metodo} onChange={e => setMetodo(e.target.value as "Banco" | "Efectivo")} className={campoClase}>
               <option value="Banco">Banco</option>
               <option value="Efectivo">Efectivo</option>
             </select>
           : (formaPago?.Metodo || "-"))}</div>
         {(editando ? metodo === "Banco" : esBanco) && <div className="min-w-0 lg:col-span-1">{bloque("Plazos", editando
-          ? <select aria-label="Plazos" value={plazos} onChange={e=>setPlazos(Number(e.target.value))} className={campoClase}>{Array.from({length:10},(_,i)=>i+1).map(n=><option key={n} value={n}>{n}</option>)}</select>
+          ? <select aria-label="Plazos" disabled={contabilidadV2&&!cuota?.IDCuotaV2} value={plazos} onChange={e=>setPlazos(Number(e.target.value))} className={campoClase}>{Array.from({length:10},(_,i)=>i+1).map(n=><option key={n} value={n}>{n}</option>)}</select>
           : (formaPago?.NumeroPlazos || "-"))}</div>}
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">

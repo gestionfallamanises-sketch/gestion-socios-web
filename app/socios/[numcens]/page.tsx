@@ -7,6 +7,7 @@ import HistorialSocioModal from "../../components/HistorialSocioModal";
 import ExcelSocioButton from "../../components/ExcelSocioButton";
 import LoteriaSocioDesplegable from "../../components/LoteriaSocioDesplegable";
 import MonederoSocioDesplegable from "../../components/MonederoSocioDesplegable";
+import { FichaSocioV2Provider, ResumenFichaEconomicaV2, ImporteFamiliaV2, EstadoFamiliaV2, DatosPagoFichaV2, ActualizarFichaV2 } from "../../components/FichaSocioV2";
 
 export default async function SocioPage({
   params,
@@ -42,7 +43,6 @@ export default async function SocioPage({
   }
 
   const socioAny = socio as any;
-  const socioActivo = String(socioAny.Estado || "").trim().toLowerCase() === "activo";
 
   const { data: familia } = await supabase
     .from("FAMILIAS")
@@ -67,15 +67,16 @@ export default async function SocioPage({
       .from("VISTA_CUOTAS_RESUMEN")
           .select("*")
           .in("NUMCENS", numsFamilia)
+          .eq("Ejercicio", 2027)
           .order("Ejercicio", { ascending: false })
       : { data: [] };
 
-      const cuotasFamiliaAny = (cuotasFamilia as any[]) || [];
 
   const { data: cuotaActual } = await supabase
   .from("VISTA_CUOTAS_RESUMEN")
     .select("*")
     .eq("NUMCENS", (socio as any).NUMCENS)
+    .eq("Ejercicio", 2027)
     .order("Ejercicio", { ascending: false })
     .limit(1)
     .maybeSingle();
@@ -98,8 +99,6 @@ const { data: monedero } = await supabase
 
 const monederoAny = monedero as any;
 
-const totalPagadoReal = Number(resumenCuotaActualAny?.TotalPagado || 0);
-const totalPendienteReal = Number(resumenCuotaActualAny?.Pendiente || 0);
 
   const { data: datosBanco } = await supabase
     .from("DATOS_BANCARIOS")
@@ -194,11 +193,12 @@ const textoResponsableLoteria = grupoLoteria
     return (cuotasFamilia as any[])?.find(
       (c) =>
         Number(c.NUMCENS) === Number(numcensMiembro) &&
-        Number(c.Ejercicio) === Number((cuotaActual as any)?.Ejercicio)
+        Number(c.Ejercicio) === 2027
     );
   }
 
   return (
+    <FichaSocioV2Provider numcens={Number(numcens)}>
     <div className="flex min-h-screen bg-zinc-100">
       <Sidebar />
 
@@ -212,23 +212,17 @@ const textoResponsableLoteria = grupoLoteria
     {fromFamilia ? "← Volver a familia" : "← Volver al listado"}
   </Link>
 
-  <div className="flex items-center gap-2">
-  <ExcelSocioButton
-  socio={socioAny}
-  cuota={resumenCuotaActualAny || cuotaActual}
-  formaPago={formaPagoAny}
-  pagador={textoPagador}
-  iban={datosBancoAny?.IBAN || ""}
-  familia={miembrosFamiliaAny}
-/>
-
-    <Link
-  href={`/socios/${numcens}/imprimir`}
-  target="_blank"
-  className="bg-red-900 px-4 py-2 text-sm font-medium text-white hover:bg-red-950"
->
-  Imprimir
-</Link>
+  <div className="flex flex-wrap items-center gap-2 print:hidden">
+  <Link href={"/socios/" + numcens + "/cuotas"} className="bg-red-900 px-4 py-2 text-sm font-medium text-white hover:bg-red-950">
+    Imprimir / Excel V2
+  </Link>
+  <details className="relative">
+    <summary className="cursor-pointer border border-zinc-300 bg-white px-3 py-2 text-xs">Imprimir / Excel ficha anterior</summary>
+    <div className="absolute right-0 z-30 mt-1 flex flex-col gap-2 whitespace-nowrap border border-zinc-200 bg-white p-2 shadow">
+      <ExcelSocioButton socio={socioAny} cuota={resumenCuotaActualAny || cuotaActual} formaPago={formaPagoAny} pagador={textoPagador} iban={datosBancoAny?.IBAN || ""} familia={miembrosFamiliaAny}/>
+      <Link href={`/socios/${numcens}/imprimir`} target="_blank" className="bg-red-900 px-4 py-2 text-sm font-medium text-white hover:bg-red-950">Imprimir ficha anterior</Link>
+    </div>
+  </details>
   </div>
 </div>
 
@@ -286,8 +280,8 @@ const textoResponsableLoteria = grupoLoteria
 <EdicionFichaSocio seccion="configuracion" numcens={Number(numcens)} estado={String(socioAny.Estado || "")}
  socio={socioAny} banco={datosBancoAny} formaPago={formaPagoAny}
  loteria={{falla:Number(grupoLoteria?.PapeletasFalla || 0), virgen:Number(grupoLoteria?.PapeletasVirgen || 0), navidad:Number(grupoLoteria?.PapeletasNavidad || 0), nino:Number(grupoLoteria?.PapeletasNino || 0), responsable:textoResponsableLoteria}} />
-<EdicionFichaSocio seccion="pago" numcens={Number(numcens)} estado={String(socioAny.Estado || "")}
- socio={socioAny} banco={datosBancoAny} formaPago={formaPagoAny} cuota={socioActivo ? (cuotaActual as any) : { ...(cuotaActual as any), Importe: null }} textoPagador={textoPagador} pagadoresExtra={pagadoresExtraAny}/>
+<DatosPagoFichaV2 seccion="pago" numcens={Number(numcens)} estado={String(socioAny.Estado || "")}
+ socio={socioAny} banco={datosBancoAny} formaPago={formaPagoAny} cuota={cuotaActual as any} textoPagador={textoPagador} pagadoresExtra={pagadoresExtraAny}/>
 
 <section className="mb-3 border border-zinc-200 bg-white">
           <div className="flex items-center justify-between bg-zinc-100 px-4 py-3">
@@ -384,13 +378,11 @@ const textoResponsableLoteria = grupoLoteria
 </td>
 
                           <td className="px-4 py-3 text-right">
-                            {miembroActivo && cuota?.Importe != null
-                              ? Number(cuota.Importe).toFixed(2) + " €"
-                              : "—"}
+                            <ImporteFamiliaV2 numcens={Number(miembro.NUMCENS)} activo={miembroActivo}/>
                           </td>
 
                           <td className="px-4 py-3">
-                            {miembroActivo ? (cuota?.EstadoPago || miembro.Estado || "-") : "Baja"}
+                            <EstadoFamiliaV2 numcens={Number(miembro.NUMCENS)} activo={miembroActivo}/>
                           </td>
                         </tr>
                       );
@@ -417,11 +409,12 @@ const textoResponsableLoteria = grupoLoteria
   </h2>
 
   <p className="text-xs text-zinc-500">
-    Cuotas, pagos y estado económico actual
+    Cuotas, pagos y estado económico · V2 · 2027
   </p>
 </div>
 
-<div className="flex items-center gap-3">
+<div className="flex flex-wrap items-center gap-2 print:hidden">
+  <ActualizarFichaV2/>
   <Link
     href={"/socios/" + socioAny.NUMCENS + "/cuotas"}
     className="bg-red-900 px-4 py-2 text-sm font-medium text-white hover:bg-red-950"
@@ -431,43 +424,8 @@ const textoResponsableLoteria = grupoLoteria
 </div>
   </div>
 
-  <div className="grid grid-cols-2 lg:grid-cols-5">
-    <div className="border-r border-b border-zinc-200">
-      <div className="bg-zinc-100 px-4 py-2 text-xs font-medium uppercase text-zinc-600">
-        Ejercicio
-      </div>
-      <div className="bg-white px-4 py-3 text-sm">
-      {(cuotaActual as any)?.Ejercicio || "-"}
-      </div>
-    </div>
-
-    <div className="border-r border-b border-zinc-200">
-      <div className="bg-zinc-100 px-4 py-2 text-xs font-medium uppercase text-zinc-600">
-        Importe
-      </div>
-      <div className="bg-white px-4 py-3 text-sm">
-      {socioActivo ? `${Number((cuotaActual as any)?.Importe || 0).toFixed(2)} €` : "—"}
-      </div>
-    </div>
-
-    <div className="border-r border-b border-zinc-200">
-      <div className="bg-zinc-100 px-4 py-2 text-xs font-medium uppercase text-zinc-600">
-        Pagado
-      </div>
-      <div className={`bg-white px-4 py-3 text-sm ${socioActivo ? "text-green-700" : "text-zinc-500"}`}>
-      {totalPagadoReal.toFixed(2)} €
-      </div>
-    </div>
-
-    <div className="border-b border-zinc-200">
-      <div className="bg-zinc-100 px-4 py-2 text-xs font-medium uppercase text-zinc-600">
-        Pendiente
-      </div>
-      <div className="bg-white px-4 py-3 text-sm text-red-700">
-      {socioActivo ? `${totalPendienteReal.toFixed(2)} €` : "—"}
-      </div>
-    </div>
-
+  <ResumenFichaEconomicaV2/>
+  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 border-t border-zinc-200">
     <MonederoSocioDesplegable
   numcens={Number(socioAny.NUMCENS)}
   nombre={socioAny.Nombre || ""}
@@ -534,6 +492,7 @@ const textoResponsableLoteria = grupoLoteria
         </div>
       </main>
     </div>
+    </FichaSocioV2Provider>
   );
 }
 

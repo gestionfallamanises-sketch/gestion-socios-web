@@ -2,14 +2,36 @@ import Link from "next/link";
 import Sidebar from "@/app/components/Sidebar";
 import { supabase } from "@/lib/supabaseClient";
 import PrintButton from "@/app/components/PrintButton";
+import { CuotasFamiliaV2 } from "@/app/components/FichaSocioV2";
 import ExportarExcelFamiliaButton from "@/app/components/ExportarExcelFamiliaButton";
 
 export default async function CuotasFamiliaPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ anterior?: string }>;
 }) {
   const { id } = await params;
+  const { anterior } = await searchParams;
+
+  if (anterior !== "1") {
+    return <div className="flex min-h-screen bg-zinc-100">
+      <div className="print:hidden"><Sidebar/></div>
+      <main className="min-w-0 flex-1 p-8 print:p-0">
+        <div className="mx-auto max-w-7xl">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 print:hidden">
+            <Link href={"/familias/"+id} className="text-sm font-medium text-red-900 hover:underline">← Volver a familia</Link>
+            <Link href={"/familias/"+id+"/cuotas?anterior=1"} className="text-xs text-zinc-600 underline">Consultar sistema anterior</Link>
+          </div>
+          <CuotasFamiliaV2 idFamilia={Number(id)}/>
+        </div>
+      </main>
+    </div>;
+  }
+
+  // Consulta histórica de la contabilidad original. No refleja las operaciones V2.
+
 
   const { data: familia } = await supabase
     .from("FAMILIAS")
@@ -403,7 +425,7 @@ const aplicacionesRemesaAny = (aplicacionesRemesa as any[]) || [];
     <div className="flex items-center justify-between gap-4">
       <div>
         <h1 className="text-2xl font-bold text-zinc-900">
-          Cuotas y pagos familiares
+          Cuotas y pagos familiares · Sistema anterior
         </h1>
 
         <p className="mt-2 text-sm text-zinc-600">
@@ -433,12 +455,14 @@ const aplicacionesRemesaAny = (aplicacionesRemesa as any[]) || [];
             })),
           }))}
         />
+        <Link href={"/familias/"+id+"/cuotas"} className="border border-zinc-300 px-3 py-2 text-sm font-medium text-red-900">Volver a V2</Link>
         <PrintButton />
       </div>
     </div>
   </div>
 </section>
 
+          <p className="mb-3 border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Consulta histórica del sistema anterior. Estos importes no incluyen las operaciones nuevas de V2.</p>
           <section className="mb-8 border border-zinc-200 bg-white">
             <div className="grid grid-cols-1 text-sm md:grid-cols-3">
               <Bloque label="Total cuotas" value={`${totalCuotas.toFixed(2)} €`} />

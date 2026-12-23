@@ -14,7 +14,7 @@ async function cerrarSesion() {
 }
 
   return (
-    <aside className="sticky top-0 h-screen w-56 overflow-y-auto bg-zinc-500 p-6 text-white">
+    <aside className="sticky top-0 h-screen w-56 shrink-0 overflow-y-auto bg-zinc-500 p-6 text-white">
       <h2 className="mb-8 text-2xl font-bold">
         Gestión Socios
       </h2>
@@ -42,18 +42,11 @@ async function cerrarSesion() {
         </Link>
 
         <Link
-          href="/cuotas"
+          href="/contabilidad-v2"
           className="block rounded-lg px-4 py-2 hover:bg-zinc-600"
         >
-          Cuotas
+          Contabilidad
         </Link>
-
-        <Link
-  href="/remesas"
-  className="block rounded-lg px-4 py-2 hover:bg-zinc-600"
->
-  Remesas
-</Link>
 
 <Link
   href="/loterias"

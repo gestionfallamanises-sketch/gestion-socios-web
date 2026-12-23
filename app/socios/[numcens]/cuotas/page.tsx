@@ -1,17 +1,18 @@
 import Link from "next/link";
 import Sidebar from "@/app/components/Sidebar";
 import { supabase } from "@/lib/supabaseClient";
-import RegistrarPagoModalButton from "@/app/components/RegistrarPagoModalButton";
-import AnularPagoManualButton from "@/app/components/AnularPagoManualButton";
-import EditarPagoManualButton from "@/app/components/EditarPagoManualButton";
 import PrintButton from "@/app/components/PrintButton";
+import { FichaSocioV2Provider, HistorialFichaV2 } from "@/app/components/FichaSocioV2";
 
 export default async function CuotasSocioPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ numcens: string }>;
+  searchParams: Promise<{ anterior?: string }>;
 }) {
   const { numcens } = await params;
+  const { anterior } = await searchParams;
 
   const { data: socio } = await (supabase as any)
 
@@ -22,6 +23,33 @@ export default async function CuotasSocioPage({
 
     const socioAny = socio as any;
     const esBaja = String(socioAny?.Estado || "").trim().toLowerCase() !== "activo";
+
+  // La consulta del ejercicio migrado es V2 por defecto.
+  if (!socioAny) {
+    return <div className="flex min-h-screen bg-zinc-100"><Sidebar/><main className="flex-1 p-8">
+      <Link href="/" className="text-sm text-red-900">← Volver al listado</Link>
+      <p className="mt-4 text-sm">Socio no encontrado.</p>
+    </main></div>;
+  }
+  if (anterior !== "1") {
+    return <div className="flex min-h-screen bg-zinc-100">
+      <div className="print:hidden"><Sidebar/></div>
+      <main className="min-w-0 flex-1 p-8 print:p-0">
+        <div className="mx-auto max-w-7xl">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 print:hidden">
+            <Link href={"/socios/"+numcens} className="text-sm font-medium text-red-900 hover:underline">← Volver a ficha socio</Link>
+            <Link href={"/socios/"+numcens+"/cuotas?anterior=1"} className="text-xs text-zinc-600 underline">Consultar sistema anterior</Link>
+          </div>
+          <FichaSocioV2Provider numcens={Number(numcens)} historial>
+            <HistorialFichaV2 nombre={[socioAny.Apellidos,socioAny.Nombre].filter(Boolean).join(", ")} esBaja={esBaja}/>
+          </FichaSocioV2Provider>
+        </div>
+      </main>
+    </div>;
+  }
+
+  // Solo consulta de la contabilidad original; no registrar ni modificar pagos aquí.
+
 
   const { data: cuotas } = await (supabase as any)
   .from("VISTA_CUOTAS_RESUMEN")
@@ -329,7 +357,7 @@ const resumenPendientes = Object.values(
     <div className="flex items-center justify-between gap-4">
       <div>
         <h1 className="text-2xl font-bold text-zinc-900">
-          Cuotas del socio
+          Contabilidad anterior · Solo consulta
         </h1>
 
         <p className="mt-2 text-sm text-zinc-600">
@@ -342,20 +370,16 @@ const resumenPendientes = Object.values(
       </div>
 
       <div className="flex gap-2 print:hidden">
+        <Link href={"/socios/"+numcens+"/cuotas"} className="border border-zinc-300 px-3 py-2 text-sm font-medium text-red-900">Volver a V2</Link>
         <PrintButton />
 
-        {!esBaja && cuotasAny.length > 0 && totalPendiente > 0 && (
-          <RegistrarPagoModalButton
-            idCuotaSocio={Number(cuotasAny[0].IDCuotaSocio)}
-            numcens={Number(numcens)}
-            pendienteMaximo={totalPendiente}
-          />
-        )}
+
       </div>
     </div>
   </div>
 </section>
 
+          <div className="mb-3 border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Histórico del sistema anterior, incluidos los datos de 2027 que existían antes de trabajar en paralelo. No refleja los cobros nuevos de V2. Para el saldo actual, vuelve a V2.</div>
           <section className="mb-8 border border-zinc-200 bg-white">
           <div className="grid grid-cols-2 lg:grid-cols-5">
           <Resumen
@@ -463,21 +487,7 @@ const resumenPendientes = Object.values(
                   {estado}
                 </td>
                 <td className="whitespace-nowrap px-3 py-2 text-center print:hidden">
-                  {!esBaja && mov.tipo === "manual" && mov.idPagoManual ? (
-                    <div className="flex items-center justify-center gap-2">
-                      <EditarPagoManualButton
-                        idPagoManual={Number(mov.idPagoManual)}
-                        fechaPago={mov.fecha || ""}
-                        observaciones={mov.observaciones || ""}
-                        importe={Number(mov.importe || 0)}
-                      />
-                      <AnularPagoManualButton
-                        idPagoManual={Number(mov.idPagoManual)}
-                      />
-                    </div>
-                  ) : (
-                    <span className="text-zinc-300">—</span>
-                  )}
+                  <span className="text-zinc-400">Solo consulta</span>
                 </td>
               </tr>
             );
