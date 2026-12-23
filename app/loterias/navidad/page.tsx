@@ -15,6 +15,7 @@ import CabeceraOrdenable from "@/app/components/CabeceraOrdenable";
 import { exportarExcel as descargarExcel } from "@/lib/excel";
 import PagoModal from "@/app/components/PagoModal";
 import ControlSeriesModal from "@/app/components/ControlSeriesModal";
+import ControlPremiosModal, { useResumenPremios } from "@/app/components/ControlPremiosModal";
 
 const entregaVacia = {
   ID: null,
@@ -76,6 +77,7 @@ export default function NavidadPage() {
   
   const [modalAbierto, setModalAbierto] = useState(false);
   const [controlSeriesAbierto, setControlSeriesAbierto] = useState(false);
+  const [controlPremiosAbierto, setControlPremiosAbierto] = useState(false);
   const [configAdminAbierta, setConfigAdminAbierta] = useState(false);
   const [resumenSociosAbierto, setResumenSociosAbierto] = useState(false);
   const [entregaEditando, setEntregaEditando] = useState<any>(null);
@@ -96,6 +98,9 @@ export default function NavidadPage() {
 
   const [entrega, setEntrega] = useState(entregaVacia);
   const [ejercicioActivo, setEjercicioActivo] = useState<number | null>(null);
+  const premios = useResumenPremios("Navidad", cargando ? null : ejercicioActivo);
+  const premiosFalla = premios.datos.find(p => p.Tipo === "FALLA");
+  const premiosVirgen = premios.datos.find(p => p.Tipo === "VIRGEN");
 
   const [sociosLoteria, setSociosLoteria] = useState<any[]>([]);
 
@@ -1108,6 +1113,7 @@ if (movimientoEditando?.ID) {
       
         alert("Configuración guardada correctamente");
         await cargarDatos();
+        premios.recargar();
       }
 
       // ==============================
@@ -2093,7 +2099,7 @@ const vendidasVirgen = Math.max(
     </p>
   </div>
 
-  <div className="flex items-center gap-3">
+  <div className="flex flex-wrap items-center justify-end gap-2">
     <button
       type="button"
       onClick={() =>
@@ -2112,12 +2118,14 @@ const vendidasVirgen = Math.max(
   📗 Excel
 </button>
 <button type="button" onClick={() => setControlSeriesAbierto(true)} className="rounded bg-indigo-800 px-4 py-2 text-xs font-medium text-white hover:bg-indigo-900">🔎 Control de series</button>
+<button type="button" onClick={() => { premios.recargar(); setControlPremiosAbierto(true); }} className="rounded bg-red-900 px-4 py-2 text-xs font-medium text-white hover:bg-red-950">Control premios</button>
   </div>
 </div>
 </section>
         </div>
 
         <ControlSeriesModal abierto={controlSeriesAbierto} onClose={() => setControlSeriesAbierto(false)} sorteo="Navidad" ejercicio={ejercicioActivo} compras={entregasAdministracion} movimientos={movimientosEntregas} entregas={entregas} socios={socios} />
+        {controlPremiosAbierto && <ControlPremiosModal sorteo="Navidad" ejercicio={ejercicioActivo} resumen={premios.datos} cargandoResumen={premios.cargando} errorResumen={premios.error} onCambio={premios.recargar} onClose={() => setControlPremiosAbierto(false)} />}
         <AdministracionNavidadModal
   abierto={modalAdministracionAbierto}
   onClose={() => setModalAdministracionAbierto(false)}
@@ -2378,10 +2386,10 @@ movimientoEditando={movimientoEditando}
     </button>
     {configAdminAbierta && (
       <div className="px-4 py-3">
-<div className="mb-4 overflow-hidden rounded border border-zinc-200 bg-white">
+<div className="mb-4 overflow-x-auto rounded border border-zinc-200 bg-white">
 
   {/* CABECERA */}
-  <div className="grid grid-cols-9 items-center gap-2 bg-zinc-100 px-2 py-2.5 text-[11px] font-semibold text-zinc-600 md:grid-cols-9 md:text-xs">
+  <div className="grid min-w-[790px] grid-cols-[0.7fr_0.85fr_0.65fr_0.85fr_0.85fr_0.95fr_0.8fr_0.95fr_0.85fr_1.15fr_1.05fr] items-center gap-1.5 bg-zinc-100 px-2 py-2 text-[10px] font-semibold text-zinc-600">
         <div>Tipo</div>
     <div>Número</div>
     <div className="text-right">Décimos</div>
@@ -2393,11 +2401,13 @@ movimientoEditando={movimientoEditando}
   Premio<br />
   papeleta
 </div>
-    <div className="text-right">Total</div>
+    <div className="text-right leading-tight">Papeletas cobradas</div>
+    <div className="text-right leading-tight">Premios pagados</div>
+    <div className="text-right leading-tight">Total admin.</div>
   </div>
 
   {/* FALLA */}
-  <div className="grid grid-cols-9 items-center gap-2 bg-zinc-100 px-2 py-2.5 text-[11px] font-semibold text-zinc-600 md:grid-cols-9 md:text-sm">
+  <div className="grid min-w-[790px] grid-cols-[0.7fr_0.85fr_0.65fr_0.85fr_0.85fr_0.95fr_0.8fr_0.95fr_0.85fr_1.15fr_1.05fr] items-center gap-1.5 bg-zinc-100 px-2 py-1.5 text-xs font-semibold text-zinc-600">
 
     <div className="font-bold text-red-900">
       FALLA
@@ -2413,7 +2423,7 @@ movimientoEditando={movimientoEditando}
             NumeroFalla: e.target.value,
           })
         }
-        className="w-full border-0 border-b border-zinc-300 bg-transparent px-0.5 py-0.5 text-sm outline-none focus:border-zinc-700"
+        className="w-full border-0 border-b border-zinc-300 bg-transparent px-0.5 py-0.5 text-xs outline-none focus:border-zinc-700"
       />
     </div>
 
@@ -2432,7 +2442,7 @@ movimientoEditando={movimientoEditando}
             PrecioDecimoFalla: Number(e.target.value),
           })
         }
-        className="w-full border-0 border-b border-zinc-300 bg-transparent px-0.5 py-0.5 text-right text-sm outline-none focus:border-zinc-700"
+        className="w-full border-0 border-b border-zinc-300 bg-transparent px-0.5 py-0.5 text-right text-xs outline-none focus:border-zinc-700"
       />
     </div>
 
@@ -2451,7 +2461,7 @@ movimientoEditando={movimientoEditando}
             ImportePapeletaFalla: Number(e.target.value),
           })
         }
-        className="w-full border-0 border-b border-zinc-300 bg-transparent px-0.5 py-0.5 text-right text-sm outline-none focus:border-zinc-700"
+        className="w-full border-0 border-b border-zinc-300 bg-transparent px-0.5 py-0.5 text-right text-xs outline-none focus:border-zinc-700"
       />
     </div>
 
@@ -2466,7 +2476,7 @@ movimientoEditando={movimientoEditando}
             BeneficioPapeletaFalla: Number(e.target.value),
           })
         }
-        className="w-full border-0 border-b border-zinc-300 bg-transparent px-0.5 py-0.5 text-right text-sm outline-none focus:border-zinc-700"
+        className="w-full border-0 border-b border-zinc-300 bg-transparent px-0.5 py-0.5 text-right text-xs outline-none focus:border-zinc-700"
       />
     </div>
 
@@ -2481,17 +2491,19 @@ movimientoEditando={movimientoEditando}
             PremioPorPapeletaFalla: Number(e.target.value),
           })
         }
-        className="w-full border-0 border-b border-zinc-300 bg-transparent px-0.5 py-0.5 text-right text-sm outline-none focus:border-zinc-700"
+        className="w-full border-0 border-b border-zinc-300 bg-transparent px-0.5 py-0.5 text-right text-xs outline-none focus:border-zinc-700"
       />
     </div>
 
+    <div className="text-right font-semibold tabular-nums" title={premios.error || "Papeletas con premio pagado"}>{premiosFalla?.CantidadPagada ?? "—"}</div>
+    <div className="text-right font-semibold tabular-nums text-red-900" title={premios.error || "Dinero entregado en premios"}>{premiosFalla ? euros(Number(premiosFalla.TotalPagado)) : "—"}</div>
     <div className="text-right font-semibold">
       {totalAdministracionFalla.toFixed(2)} €
     </div>
   </div>
 
   {/* VIRGEN */}
-  <div className="grid grid-cols-9 items-center gap-2 bg-zinc-100 px-2 py-2.5 text-[11px] font-semibold text-zinc-600 md:grid-cols-9 md:text-sm">
+  <div className="grid min-w-[790px] grid-cols-[0.7fr_0.85fr_0.65fr_0.85fr_0.85fr_0.95fr_0.8fr_0.95fr_0.85fr_1.15fr_1.05fr] items-center gap-1.5 bg-zinc-100 px-2 py-1.5 text-xs font-semibold text-zinc-600">
 
     <div className="font-bold text-blue-900">
       VIRGEN
@@ -2507,7 +2519,7 @@ movimientoEditando={movimientoEditando}
             NumeroVirgen: e.target.value,
           })
         }
-        className="w-full border-0 border-b border-zinc-300 bg-transparent px-0.5 py-0.5 text-sm outline-none focus:border-zinc-700"
+        className="w-full border-0 border-b border-zinc-300 bg-transparent px-0.5 py-0.5 text-xs outline-none focus:border-zinc-700"
       />
     </div>
 
@@ -2526,7 +2538,7 @@ movimientoEditando={movimientoEditando}
             PrecioDecimoVirgen: Number(e.target.value),
           })
         }
-        className="w-full border-0 border-b border-zinc-300 bg-transparent px-0.5 py-0.5 text-right text-sm outline-none focus:border-zinc-700"
+        className="w-full border-0 border-b border-zinc-300 bg-transparent px-0.5 py-0.5 text-right text-xs outline-none focus:border-zinc-700"
       />
     </div>
 
@@ -2545,7 +2557,7 @@ movimientoEditando={movimientoEditando}
             ImportePapeletaVirgen: Number(e.target.value),
           })
         }
-        className="w-full border-0 border-b border-zinc-300 bg-transparent px-0.5 py-0.5 text-right text-sm outline-none focus:border-zinc-700"
+        className="w-full border-0 border-b border-zinc-300 bg-transparent px-0.5 py-0.5 text-right text-xs outline-none focus:border-zinc-700"
       />
     </div>
 
@@ -2560,7 +2572,7 @@ movimientoEditando={movimientoEditando}
             BeneficioPapeletaVirgen: Number(e.target.value),
           })
         }
-        className="w-full border-0 border-b border-zinc-300 bg-transparent px-0.5 py-0.5 text-right text-sm outline-none focus:border-zinc-700"
+        className="w-full border-0 border-b border-zinc-300 bg-transparent px-0.5 py-0.5 text-right text-xs outline-none focus:border-zinc-700"
       />
     </div>
 
@@ -2575,15 +2587,18 @@ movimientoEditando={movimientoEditando}
             PremioPorPapeletaVirgen: Number(e.target.value),
           })
         }
-        className="w-full border-0 border-b border-zinc-300 bg-transparent px-0.5 py-0.5 text-right text-sm outline-none focus:border-zinc-700"
+        className="w-full border-0 border-b border-zinc-300 bg-transparent px-0.5 py-0.5 text-right text-xs outline-none focus:border-zinc-700"
       />
     </div>
 
+    <div className="text-right font-semibold tabular-nums" title={premios.error || "Papeletas con premio pagado"}>{premiosVirgen?.CantidadPagada ?? "—"}</div>
+    <div className="text-right font-semibold tabular-nums text-red-900" title={premios.error || "Dinero entregado en premios"}>{premiosVirgen ? euros(Number(premiosVirgen.TotalPagado)) : "—"}</div>
     <div className="text-right font-semibold">
       {totalAdministracionVirgen.toFixed(2)} €
     </div>
   </div>
 </div>
+{premios.error && <p className="mb-2 text-xs text-red-900">No se han podido consultar los premios: {premios.error}</p>}
       </div>
     )}
   </div>
