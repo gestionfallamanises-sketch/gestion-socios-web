@@ -26,7 +26,20 @@ type Tarifa = {
   SociosActivos: number;
   ImportesPersonalizados: number;
 };
-type Edicion = { tarifa: Tarifa | null; nombre: string; importe: string };
+type Edicion = {
+  tarifa: Tarifa | null;
+  nombre: string;
+  importe: string;
+  codigo: string;
+  comision: string;
+  conLoteria: boolean;
+  esBanda: boolean;
+  esMayor70: boolean;
+  edadMin: string;
+  edadMax: string;
+  miembrosMin: string;
+  miembrosMax: string;
+};
 
 const btn = "border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-700 hover:bg-zinc-50 disabled:opacity-40";
 const btnRojo = "bg-red-900 px-3 py-2 text-sm font-medium text-white hover:bg-red-950 disabled:opacity-40";
@@ -42,6 +55,22 @@ function rango(min: number | null, max: number | null) {
   if (min == null) return "≤ " + max;
   if (max == null) return "≥ " + min;
   return min === max ? String(min) : min + "–" + max;
+}
+function enteroOpcional(s: string): number | null {
+  if (s.trim() === "") return null;
+  return /^\d+$/.test(s.trim()) ? Number(s.trim()) : NaN;
+}
+function rangoValido(min: number | null, max: number | null, limite: number): boolean {
+  const valido = (n: number | null) => n === null || (Number.isSafeInteger(n) && n >= 0 && n <= limite);
+  return valido(min) && valido(max) && (min === null || max === null || min <= max);
+}
+function configuracionOriginal(t: Tarifa) {
+  return {
+    CodigoCuota: t.CodigoCuota ?? null, Comision: t.Comision,
+    ConLoteria: t.ConLoteria ?? null, EsBanda: t.EsBanda ?? null, EsMayor70: t.EsMayor70 ?? null,
+    EdadMin: t.EdadMin ?? null, EdadMax: t.EdadMax ?? null,
+    NumMiembrosMin: t.NumMiembrosMin ?? null, NumMiembrosMax: t.NumMiembrosMax ?? null,
+  };
 }
 function normalizar(s: string) {
   return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -117,6 +146,15 @@ export default function ConfiguracionPage() {
       tarifa: t,
       nombre: t ? nombreTarifa(t) : "",
       importe: t ? Number(t.Importe).toFixed(2) : "",
+      codigo: t?.CodigoCuota ?? "",
+      comision: t?.Comision ?? "",
+      conLoteria: t?.ConLoteria === true,
+      esBanda: t?.EsBanda === true,
+      esMayor70: t?.EsMayor70 === true,
+      edadMin: t?.EdadMin == null ? "" : String(t.EdadMin),
+      edadMax: t?.EdadMax == null ? "" : String(t.EdadMax),
+      miembrosMin: t?.NumMiembrosMin == null ? "" : String(t.NumMiembrosMin),
+      miembrosMax: t?.NumMiembrosMax == null ? "" : String(t.NumMiembrosMax),
     });
   }
 
@@ -126,11 +164,30 @@ export default function ConfiguracionPage() {
     && edicion !== null && /^\d+(?:[.,]\d{1,2})?$/.test(edicion.importe.trim());
   const cambioImporte = Boolean(edicion?.tarifa && importe !== Number(edicion.tarifa.Importe));
 
+  const codigo = edicion?.codigo.trim().toUpperCase() ?? "";
+  const comision = edicion?.comision.trim().toUpperCase() ?? "";
+  const edadMin = enteroOpcional(edicion?.edadMin ?? "");
+  const edadMax = enteroOpcional(edicion?.edadMax ?? "");
+  const miembrosMin = enteroOpcional(edicion?.miembrosMin ?? "");
+  const miembrosMax = enteroOpcional(edicion?.miembrosMax ?? "");
+  const comisiones = [...new Set(["MAY", "INF", "MANUAL", ...tarifas.map(t => t.Comision), edicion?.comision ?? ""].filter(Boolean))].sort();
+  const duplicadoCodigo = tarifas.some(t => t.IDCuota !== edicion?.tarifa?.IDCuota && t.CodigoCuota?.trim().toUpperCase() === codigo);
+  const configuracionValida = Boolean(codigo && codigo.length <= 80 && comision && comision.length <= 40)
+    && rangoValido(edadMin, edadMax, 150) && rangoValido(miembrosMin, miembrosMax, 2147483647)
+    && !duplicadoCodigo;
+  function cambiarCampo<K extends keyof Edicion>(clave: K, valor: Edicion[K]) {
+    setEdicion(actual => actual ? { ...actual, [clave]: valor } : actual);
+  }
+
   async function guardar(e: React.FormEvent) {
     e.preventDefault();
     if (!edicion || !editable || ejercicio === null || guardando) return;
     if (!edicion.nombre.trim() || !importeValido) {
       setErrorModal("Introduce un nombre y un importe válido con hasta dos decimales.");
+      return;
+    }
+    if (!configuracionValida) {
+      setErrorModal(duplicadoCodigo ? "Ya existe ese código de tarifa." : "Revisa el código, la comisión y los rangos de edad y miembros.");
       return;
     }
     const t = edicion.tarifa;
@@ -148,12 +205,22 @@ export default function ConfiguracionPage() {
     setMensaje("");
     try {
       const { data, error: e2 } = await (supabase as any).rpc(
-        "contabilidad_v2_guardar_tarifa",
+        "contabilidad_v2_guardar_tarifa_completa",
         {
           p_ejercicio: ejercicio,
           p_id_tarifa: t?.IDCuota ?? null,
           p_descripcion: edicion.nombre.trim(),
           p_importe: importe,
+          p_codigo: codigo,
+          p_comision: comision,
+          p_con_loteria: edicion.conLoteria,
+          p_es_banda: edicion.esBanda,
+          p_es_mayor70: edicion.esMayor70,
+          p_edad_min: edadMin,
+          p_edad_max: edadMax,
+          p_miembros_min: miembrosMin,
+          p_miembros_max: miembrosMax,
+          p_configuracion_anterior: t ? configuracionOriginal(t) : null,
           p_descripcion_anterior: t?.Descripcion ?? null,
           p_importe_anterior: t ? Number(t.Importe) : null,
           p_socios_esperados: t ? Number(t.SociosActivos) : null,
@@ -167,7 +234,7 @@ export default function ConfiguracionPage() {
         ? "Tarifa creada. Ya puedes asignarla desde Contabilidad → Cuotas."
         : cambioImporte
           ? `Tarifa guardada. ${data?.actualizados ?? 0} cuotas actualizadas en V2.`
-          : "Nombre de la tarifa guardado.");
+          : "Configuración de la tarifa guardada.");
       await cargarTarifas(ejercicio);
     } catch (e2: any) {
       setErrorModal(e2?.message || "No se ha podido guardar la tarifa.");
@@ -247,7 +314,7 @@ export default function ConfiguracionPage() {
                     : visibles.map((t) => {
                       const manual = t.Comision?.trim().toUpperCase() === "MANUAL";
                       return <tr key={t.IDCuota} className="hover:bg-red-50">
-                        <td className={celda + " text-xs text-zinc-600"} title={t.CodigoCuota || t.IDCuota}>{manual ? "Manual" : t.CodigoCuota || t.IDCuota}</td>
+                        <td className={celda + " text-xs text-zinc-600"} title={t.CodigoCuota || t.IDCuota}>{t.CodigoCuota || "—"}</td>
                         <td className={celda + " font-medium"}>{nombreTarifa(t)}</td>
                         <td className={celda}>{manual ? "Manual" : t.Comision}</td>
                         <td className={celda + " text-center"}>{t.ConLoteria ? "Sí" : "No"}</td>
@@ -282,7 +349,7 @@ export default function ConfiguracionPage() {
 
       {edicion && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => !guardando && setEdicion(null)}>
-          <div role="dialog" aria-modal="true" aria-labelledby="titulo-tarifa" className="w-full max-w-lg border border-zinc-300 bg-white p-5 shadow-lg" onClick={(e) => e.stopPropagation()}>
+          <div role="dialog" aria-modal="true" aria-labelledby="titulo-tarifa" className="w-full max-w-2xl max-h-[92vh] overflow-y-auto border border-zinc-300 bg-white p-4 shadow-lg" onClick={(e) => e.stopPropagation()}>
             <div className="mb-4 flex items-center justify-between gap-2 border-b border-zinc-200 pb-3">
               <h2 id="titulo-tarifa" className="text-base font-bold text-red-900">
                 {edicion.tarifa ? "Editar tarifa" : "Añadir tarifa"} · {ejercicio}
@@ -290,29 +357,66 @@ export default function ConfiguracionPage() {
               <button type="button" className={btn} disabled={guardando} onClick={() => setEdicion(null)}>Cerrar</button>
             </div>
             <form onSubmit={guardar} className="space-y-3">
-              <label className="block text-sm font-medium text-zinc-700">
-                Nombre de la tarifa
-                <input autoFocus required maxLength={120} className={campo + " mt-1"} value={edicion.nombre} disabled={guardando} onChange={(e) => setEdicion({ ...edicion, nombre: e.target.value })} />
-              </label>
-              <label className="block text-sm font-medium text-zinc-700">
-                Importe anual (€)
-                <input required inputMode="decimal" className={campo + " mt-1"} value={edicion.importe} disabled={guardando} onChange={(e) => setEdicion({ ...edicion, importe: e.target.value })} placeholder="0,00" />
-              </label>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label className="block text-sm font-medium text-zinc-700">
+                  Código
+                  <input autoFocus required maxLength={80} className={campo+" mt-1 uppercase"} value={edicion.codigo} disabled={guardando} onChange={e=>cambiarCampo("codigo",e.target.value.toUpperCase())} placeholder="BANDA_MENOR_10A" />
+                </label>
+                <label className="block text-sm font-medium text-zinc-700">
+                  Comisión
+                  <select required className={campo+" mt-1"} value={edicion.comision} disabled={guardando} onChange={e=>cambiarCampo("comision",e.target.value)}>
+                    <option value="">Selecciona comisión</option>
+                    {comisiones.map(c=><option key={c} value={c}>{c==="MAY"?"MAY · Mayor":c==="INF"?"INF · Infantil":c==="MANUAL"?"MANUAL · Especial":c}</option>)}
+                  </select>
+                </label>
+                <label className="block text-sm font-medium text-zinc-700">
+                  Nombre de la tarifa
+                  <input required maxLength={120} className={campo+" mt-1"} value={edicion.nombre} disabled={guardando} onChange={e=>cambiarCampo("nombre",e.target.value)} />
+                </label>
+                <label className="block text-sm font-medium text-zinc-700">
+                  Importe anual (€)
+                  <input required inputMode="decimal" className={campo+" mt-1"} value={edicion.importe} disabled={guardando} onChange={e=>cambiarCampo("importe",e.target.value)} placeholder="0,00" />
+                </label>
+              </div>
+
+              <fieldset className="border border-zinc-200 p-3">
+                <legend className="px-1 text-xs font-medium text-zinc-700">Características</legend>
+                <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-zinc-700">
+                  {([
+                    ["conLoteria","Con lotería"],["esBanda","Banda"],["esMayor70","Mayores de 70"]
+                  ] as const).map(([clave,label])=><label key={clave} className="flex items-center gap-2">
+                    <input type="checkbox" className="accent-red-900" checked={edicion[clave]} disabled={guardando} onChange={e=>cambiarCampo(clave,e.target.checked)} />
+                    {label}
+                  </label>)}
+                </div>
+              </fieldset>
+
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                {([
+                  ["edadMin","Edad mínima",150],["edadMax","Edad máxima",150],
+                  ["miembrosMin","Miembros mín.",2147483647],["miembrosMax","Miembros máx.",2147483647]
+                ] as const).map(([clave,label,maximo])=><label key={clave} className="block text-xs font-medium text-zinc-700">
+                  {label}
+                  <input type="number" min={0} max={maximo} step={1} className={campo+" mt-1"} value={edicion[clave]} disabled={guardando} onChange={e=>cambiarCampo(clave,e.target.value)} placeholder="Sin límite" />
+                </label>)}
+              </div>
+              {duplicadoCodigo && <p className="text-xs text-red-900">Ya existe una tarifa con ese código en este ejercicio.</p>}
+              {(!rangoValido(edadMin, edadMax, 150)||!rangoValido(miembrosMin, miembrosMax, 2147483647)) && <p className="text-xs text-red-900">El mínimo debe ser menor o igual al máximo. Utiliza números enteros no negativos.</p>}
               {!edicion.tarifa ? (
-                <p className="bg-zinc-50 p-3 text-xs text-zinc-600">Se creará una tarifa de asignación manual. Podrás seleccionarla en la ficha del socio o en Cuotas. No se asignará automáticamente a ningún socio.</p>
+                <p className="bg-zinc-50 p-3 text-xs text-zinc-600">Crea la tarifa con sus condiciones. Podrás asignarla desde Cuotas o la ficha del socio. No se asignará masivamente al guardar.</p>
               ) : (
                 <div className="bg-zinc-50 p-3 text-sm text-zinc-700">
                   <p>Socios activos asignados: <strong>{edicion.tarifa.SociosActivos}</strong></p>
                   {cambioImporte && importeValido ? <>
                     <p className="mt-1 text-xs">Si guardas este importe, se actualizarán sus cuotas anuales. Los pagos anteriores y las remesas ya preparadas se mantendrán.</p>
                     {edicion.tarifa.ImportesPersonalizados > 0 && <p className="mt-2 text-xs font-medium text-amber-900">{edicion.tarifa.ImportesPersonalizados} cuotas tienen un importe distinto del catálogo y también se actualizarán.</p>}
-                  </> : <p className="mt-1 text-xs">Cambiar únicamente el nombre no modifica los importes ni los cobros.</p>}
+                  </> : <p className="mt-1 text-xs">Editar los datos de la tarifa sin cambiar el importe mantiene las asignaciones, los importes y los cobros.</p>}
                 </div>
               )}
               {errorModal && <p role="alert" className="border border-red-200 bg-red-50 p-3 text-sm text-red-900">{errorModal}</p>}
               <div className="flex justify-end gap-2 pt-2">
                 <button type="button" className={btn} disabled={guardando} onClick={() => setEdicion(null)}>Cancelar</button>
-                <button type="submit" className={btnRojo} disabled={guardando || !importeValido || !edicion.nombre.trim()}>{guardando ? "Guardando..." : "Guardar"}</button>
+                <button type="submit" className={btnRojo} disabled={guardando || !importeValido || !edicion.nombre.trim() || !configuracionValida}>{guardando ? "Guardando..." : "Guardar"}</button>
               </div>
             </form>
           </div>
