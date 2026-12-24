@@ -26,6 +26,8 @@ export default function NuevoSocioPage() {
     Apellidos: "",
     CODJCF: "",
     Comision: "MAY",
+    Cargo: "Vocal",
+    CategoriaCargo: "VOCAL",
     SEXE: "H",
     Telefono1: "",
     Ciudad: "",
@@ -197,7 +199,7 @@ async function comprobarNifDuplicado(nif: string) {
 
       // UNA llamada RPC, UNA transacción. Si algún paso falla no queda un alta parcial.
       const { data, error: errorAlta } = await (supabase as any).rpc(
-        "contabilidad_v2_alta_socio",
+        "contabilidad_v2_alta_socio_con_cargo",
         {
           p_datos: {
             NUMCENS: numcens,
@@ -214,6 +216,8 @@ async function comprobarNifDuplicado(nif: string) {
             Apellidos: form.Apellidos,
             CODJCF: form.CODJCF || null,
             Comision: form.Comision,
+            Cargo: form.Cargo.trim() || null,
+            CategoriaCargo: form.CategoriaCargo || null,
             SEXE: form.SEXE,
             Telefono1: form.Telefono1 || null,
             Ciudad: form.Ciudad || null,
@@ -398,6 +402,15 @@ async function comprobarNifDuplicado(nif: string) {
                 >
                   <option value="H">H</option>
                   <option value="M">M</option>
+                </select>
+              </Campo>
+
+              <Campo label="Cargo">
+                <input className={inputClass} value={form.Cargo} maxLength={120} onChange={e=>setForm(a=>({...a,Cargo:e.target.value}))} placeholder="Ej. Vocal"/>
+              </Campo>
+              <Campo label="Categoría">
+                <select className={inputClass} value={form.CategoriaCargo} onChange={e=>setForm(a=>({...a,CategoriaCargo:e.target.value}))}>
+                  <option value="">Sin categoría</option><option value="REPRESENTATIVO">Representativo</option><option value="DIRECTIVO">Directivo</option><option value="VOCAL">Vocal</option>
                 </select>
               </Campo>
 

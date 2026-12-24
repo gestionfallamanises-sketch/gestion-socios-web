@@ -8,6 +8,7 @@ import { consultarResumenV2 } from "@/lib/contabilidadV2";
 import { EditarPagoSocioV2, EditarCuentaPagadorV2, AplicarFormaPagadorV2 } from "@/app/components/EdicionPagoV2";
 
 import EditarCargoHistorial from "../components/EditarCargoHistorial";
+import { etiquetaCategoriaCargo } from "@/lib/cargos";
 import * as XLSX from "xlsx-js-style";
 
 const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!);
@@ -303,6 +304,7 @@ useEffect(() => {
           ID,
           NUMCENS,
           Ejercicio,
+          Fecha_Alta_Baja,
           Cargo,
           CategoriaCargo
         `)
@@ -836,12 +838,7 @@ const sociosMostrados = sociosBase
         Nombre: fila.socio?.Nombre || "",
         Comisión: fila.socio?.Comision || "",
         Cargo: fila.Cargo || "",
-        Categoría:
-          fila.CategoriaCargo === "REPRESENTATIVO"
-            ? "Representativo"
-            : fila.CategoriaCargo === "DIRECTIVO"
-            ? "Directivo"
-            : "Vocal",
+        Categoría: etiquetaCategoriaCargo(fila.CategoriaCargo),
       }));
     
       nombreArchivo = `cargos_${ejercicioSeleccionado || ""}.csv`;
@@ -1674,11 +1671,7 @@ XLSX.writeFile(
         </td>
 
         <td className="px-4 py-3 text-zinc-600">
-  {fila.CategoriaCargo === "REPRESENTATIVO"
-    ? "Representativo"
-    : fila.CategoriaCargo === "DIRECTIVO"
-    ? "Directivo"
-    : "Vocal"}
+  {etiquetaCategoriaCargo(fila.CategoriaCargo)}
 </td>
 
 <td className="px-4 py-3 text-center print:hidden">
@@ -1687,6 +1680,7 @@ XLSX.writeFile(
     numcens={Number(fila.NUMCENS)}
     ejercicio={Number(fila.Ejercicio)}
     ejercicioActivo={ejercicioActivo}
+    fechaInicial={fila.Fecha_Alta_Baja}
     cargoInicial={fila.Cargo}
     categoriaInicial={fila.CategoriaCargo}
     soloBoton={true}

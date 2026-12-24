@@ -1,6 +1,7 @@
 "use client";
 
 import * as XLSX from "xlsx-js-style";
+import { etiquetaCategoriaCargo } from "@/lib/cargos";
 
 export default function ExcelSocioButton({
   socio,
@@ -42,6 +43,7 @@ export default function ExcelSocioButton({
       ["Sexo", socio.SEXE || ""],
       ["Banda", socio.EsBanda ? "Sí" : "No"],
       ["Cargo", socio.CARREG || ""],
+      ["Categoría", etiquetaCategoriaCargo(socio.CategoriaCargo)],
       ["Lotería", socio.ConLoteria ? "Sí" : "No"],
 
       ["", ""],

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { createBrowserClient } from "@supabase/ssr";
 import { consultarResumenV2 } from "@/lib/contabilidadV2";
+import { etiquetaCategoriaCargo } from "@/lib/cargos";
 
 const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!);
 
@@ -35,10 +36,13 @@ const [cuotasFamilia, setCuotasFamilia] = useState<any[]>([]);
         console.error("Error cargando socio:", error);
       }
 
-      setSocio(data);
 
       const { data: ejercicioData, error: errorEjercicio } = await supabase.from("EJERCICIOS").select("Ejercicio").eq("Activo",true).maybeSingle();
       if (errorEjercicio) { setErrorV2(errorEjercicio.message); setCargando(false); return; }
+      const {data:historialCargo,error:errorCargo}=await supabase.from("HISTORIAL_SOCIOS")
+        .select("Cargo,CategoriaCargo").eq("NUMCENS",numcens).eq("Ejercicio",Number(ejercicioData?.Ejercicio)).maybeSingle();
+      if(errorCargo){setErrorV2("No se pudo consultar el cargo: "+errorCargo.message);setCargando(false);return;}
+      setSocio(data?{...data,CARREG:historialCargo?.Cargo??null,CategoriaCargo:historialCargo?.CategoriaCargo??null}:null);
       const { data: filas, error: errorCuota } = await consultarResumenV2(supabase,Number(ejercicioData?.Ejercicio),
         data?.ID_Familia == null ? {numcens} : {familia:Number(data.ID_Familia)});
       if (errorCuota) { setErrorV2(errorCuota.message); setCargando(false); return; }
@@ -191,12 +195,8 @@ if (data?.ID_Familia) {
               value={socio.ConLoteria ? "Sí" : "No"}
             />
   
-            <div className="col-span-2">
-              <Dato
-                label="Cargo"
-                value={socio.CARREG}
-              />
-            </div>
+            <Dato label="Cargo" value={socio.CARREG}/>
+            <Dato label="Categoría" value={etiquetaCategoriaCargo(socio.CategoriaCargo)}/>
           </div>
         </Seccion>
   

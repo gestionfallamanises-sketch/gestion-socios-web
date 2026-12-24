@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { createBrowserClient } from "@supabase/ssr";
 import { EditarPagoSocioV2, EditarCuentaPagadorV2 } from "@/app/components/EdicionPagoV2";
 import LoteriaSocioDesplegable from "@/app/components/LoteriaSocioDesplegable";
+import { etiquetaCategoriaCargo } from "@/lib/cargos";
 
 type Objeto = Record<string, any>;
 type Seccion = "personal" | "configuracion" | "pago";
@@ -20,6 +21,8 @@ type Props = {
   pagadoresExtra?: Objeto[];
   contabilidadV2?: boolean;
   actualizado?:()=>void;
+  historialCargo?: { ID:number; Ejercicio:number; Cargo:string|null; CategoriaCargo:string|null } | null;
+  errorCargo?: string|null;
   loteria?: { falla: number; virgen: number; navidad: number; nino: number; responsable: string };
 };
 
@@ -34,7 +37,7 @@ export default function EdicionFichaSocio(props:Props){
   if(props.seccion==="pago")return <ResumenPago {...props}/>;
   return <EdicionDatos {...props}/>;
 }
-function EdicionDatos({seccion,numcens,estado,socio,loteria,actualizado}:Props){
+function EdicionDatos({seccion,numcens,estado,socio,loteria,actualizado,historialCargo,errorCargo}:Props){
   const router = useRouter();
   const [editando, setEditando] = useState(false);
   const [guardando, setGuardando] = useState(false);
@@ -48,7 +51,7 @@ function EdicionDatos({seccion,numcens,estado,socio,loteria,actualizado}:Props){
     NIF: texto(socio.NIF), "Código Postal": texto(socio["Código Postal"]),
     Ciudad: texto(socio.Ciudad), Dirección: texto(socio.Dirección),
   });
-  const inicialConfig = () => ({ Comision: texto(socio.Comision), SEXE: texto(socio.SEXE), CARREG: texto(socio.CARREG), EsBanda: esSi(socio.EsBanda), ConLoteria: esSi(socio.ConLoteria) });
+  const inicialConfig = () => ({ Comision: texto(socio.Comision), SEXE: texto(socio.SEXE), CARREG: texto(historialCargo?.Cargo), CategoriaCargo: texto(historialCargo?.CategoriaCargo), EsBanda: esSi(socio.EsBanda), ConLoteria: esSi(socio.ConLoteria) });
   const [personal,setPersonal]=useState(inicialPersonal);
   const [config,setConfig]=useState(inicialConfig);
   function cancelar() {
@@ -97,12 +100,24 @@ function EdicionDatos({seccion,numcens,estado,socio,loteria,actualizado}:Props){
         }
       } else if (seccion === "configuracion") {
         const original = inicialConfig();
-        const update: Objeto = cambios({ Comision: original.Comision, SEXE: original.SEXE, CARREG: original.CARREG }, { Comision: config.Comision, SEXE: config.SEXE, CARREG: config.CARREG });
+        const update: Objeto = cambios({ Comision: original.Comision, SEXE: original.SEXE }, { Comision: config.Comision, SEXE: config.SEXE });
         if (config.EsBanda !== original.EsBanda) update.EsBanda = config.EsBanda;
         if (config.ConLoteria !== original.ConLoteria) update.ConLoteria = config.ConLoteria;
-        if (Object.keys(update).length) {
-          const {error: err} = await supabase.from("SOCIOS").update(update).eq("NUMCENS", numcens);
-          if (err) throw err;
+        const cambioCargo = config.CARREG !== original.CARREG || config.CategoriaCargo !== original.CategoriaCargo;
+        if (cambioCargo && !historialCargo) throw new Error("No se puede guardar el cargo sin el historial del ejercicio activo.");
+        if (cambioCargo || Object.keys(update).length) {
+          if (historialCargo) {
+            const {error:err} = await (supabase as any).rpc("contabilidad_v2_guardar_cargo",{
+              p_numcens:numcens,p_ejercicio:historialCargo.Ejercicio,p_id_historial:historialCargo.ID,
+              p_cargo:config.CARREG.trim()||null,p_categoria:config.CategoriaCargo||null,
+              p_fecha:null,p_editar_fecha:false,p_config:update
+            });
+            if (err) throw err;
+          } else {
+            // Si falta historial, se pueden guardar los demás datos, nunca un cargo aislado.
+            const {error:err}=await supabase.from("SOCIOS").update(update).eq("NUMCENS",numcens);
+            if(err)throw err;
+          }
         }
       }
       setEditando(false);
@@ -145,7 +160,7 @@ function EdicionDatos({seccion,numcens,estado,socio,loteria,actualizado}:Props){
         : editando ? <div className="flex gap-2">
           <button type="button" disabled={guardando} onClick={cancelar} className="border border-zinc-300 bg-white px-3 py-1.5 text-sm">Cancelar</button>
           <button type="button" disabled={guardando} onClick={guardar} className={boton}>{guardando ? "Guardando..." : "Guardar"}</button>
-        </div> : <button type="button" onClick={() => {setError(null); setEditando(true);}} className={boton}>Editar</button>}
+        </div> : <button type="button" onClick={() => {setPersonal(inicialPersonal());setConfig(inicialConfig());setError(null); setEditando(true);}} className={boton}>Editar</button>}
     </div>
     {error && <div role="alert" className="border-y border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</div>}
     {seccion === "personal" && <>
@@ -166,7 +181,8 @@ function EdicionDatos({seccion,numcens,estado,socio,loteria,actualizado}:Props){
       </div>}
     </>}
     {seccion === "configuracion" && <>
-      <div className="grid grid-cols-2 lg:grid-cols-5 [&>*]:min-w-0">
+      {errorCargo&&<p role="alert" className="px-3 py-1 text-xs text-red-900">{errorCargo}</p>}
+      <div className="grid grid-cols-2 lg:grid-cols-6 [&>*]:min-w-0">
         {bloque("Comisión", editando
           ? <select aria-label="Comisión" value={config.Comision} onChange={e=>setConfig(a=>({...a, Comision:e.target.value}))} className={campoClase}>
               <option value="">-</option>
@@ -181,7 +197,14 @@ function EdicionDatos({seccion,numcens,estado,socio,loteria,actualizado}:Props){
         {bloque("Banda", editando
           ? <select aria-label="Banda" value={config.EsBanda ? "si" : "no"} onChange={e=>setConfig(a=>({...a, EsBanda:e.target.value === "si"}))} className={campoClase}><option value="si">Sí</option><option value="no">No</option></select>
           : (esSi(socio.EsBanda) ? "Sí" : "No"))}
-        {celda("Cargo", socio.CARREG, "CARREG", "config")}
+        {bloque("Cargo", editando
+          ? <input aria-label="Cargo" maxLength={120} disabled={!historialCargo} value={config.CARREG} onChange={e=>setConfig(a=>({...a,CARREG:e.target.value}))} className={campoClase}/>
+          : (historialCargo?.Cargo || "—"))}
+        {bloque("Categoría", editando
+          ? <select aria-label="Categoría" disabled={!historialCargo} value={config.CategoriaCargo} onChange={e=>setConfig(a=>({...a,CategoriaCargo:e.target.value}))} className={campoClase}>
+             <option value="">Sin categoría</option><option value="REPRESENTATIVO">Representativo</option><option value="DIRECTIVO">Directivo</option><option value="VOCAL">Vocal</option>
+            </select>
+          : etiquetaCategoriaCargo(historialCargo?.CategoriaCargo))}
         {bloque("Lotería", editando
           ? <select aria-label="Lotería" value={config.ConLoteria ? "si" : "no"} onChange={e=>setConfig(a=>({...a, ConLoteria:e.target.value === "si"}))} className={campoClase}><option value="si">Sí</option><option value="no">No</option></select>
           : <div className="min-w-0 [&>div]:!border-0 [&>div]:!rounded-none [&>div]:!shadow-none [&>div]:!p-0 [&>div]:!bg-transparent [&>div>div:first-child]:hidden">

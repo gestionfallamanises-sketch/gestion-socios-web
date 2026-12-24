@@ -44,7 +44,7 @@ export default async function SocioPage({
     );
   }
 
-  const socioAny = socio as any;
+  const socioAny = { ...(socio as any) };
 
   const { data: familia } = await supabase
     .from("FAMILIAS")
@@ -63,6 +63,13 @@ export default async function SocioPage({
     const miembrosFamiliaAny = (miembrosFamilia as any[]) || [];
   const { data: ejercicioData } = await supabase.from("EJERCICIOS").select("Ejercicio").eq("Activo", true).maybeSingle();
   const ejercicioActual = Number(ejercicioData?.Ejercicio);
+  const { data: historialCargo, error: errorCargo } = ejercicioActual
+    ? await supabase.from("HISTORIAL_SOCIOS").select("ID,Ejercicio,Cargo,CategoriaCargo")
+        .eq("NUMCENS",Number(numcens)).eq("Ejercicio",ejercicioActual).maybeSingle()
+    : {data:null,error:null};
+  // El cargo vigente se obtiene siempre del historial del ejercicio.
+  socioAny.CARREG = historialCargo?.Cargo ?? null;
+  socioAny.CategoriaCargo = historialCargo?.CategoriaCargo ?? null;
   const { data: cuotasFamilia, error: errorCuotas } = await consultarResumenV2(supabase, ejercicioActual,
     socioAny.ID_Familia == null ? { numcens: Number(numcens) } : { familia: Number(socioAny.ID_Familia) });
   const cuotaActual = cuotasFamilia.find(c => Number(c.NUMCENS) === Number(numcens)) ?? null;
@@ -246,6 +253,7 @@ const textoResponsableLoteria = grupoLoteria
  socio={socioAny} banco={datosBancoAny} formaPago={formaPagoAny} />
 <EdicionFichaSocio seccion="configuracion" numcens={Number(numcens)} estado={String(socioAny.Estado || "")}
  socio={socioAny} banco={datosBancoAny} formaPago={formaPagoAny}
+ historialCargo={historialCargo} errorCargo={errorCargo?.message || (!historialCargo?"No hay historial de cargo para el ejercicio activo.":null)}
  loteria={{falla:Number(grupoLoteria?.PapeletasFalla || 0), virgen:Number(grupoLoteria?.PapeletasVirgen || 0), navidad:Number(grupoLoteria?.PapeletasNavidad || 0), nino:Number(grupoLoteria?.PapeletasNino || 0), responsable:textoResponsableLoteria}} />
 {errorCuotas && <p role="alert" className="mb-2 border border-red-200 bg-red-50 p-3 text-sm text-red-900">No se han podido consultar las cuotas V2: {errorCuotas.message}</p>}
 <DatosPagoFichaV2 seccion="pago" numcens={Number(numcens)} estado={String(socioAny.Estado || "")}

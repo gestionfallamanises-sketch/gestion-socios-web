@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { createPortal } from "react-dom";
-import { supabase } from "@/lib/supabase";
+import { createBrowserClient } from "@supabase/ssr";
+const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!,process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!);
 
 function fechaEspanola(iso: string | null | undefined): string {
   if (!iso) return "";
@@ -34,7 +35,6 @@ export default function EditarCargoHistorial({
   id,
   numcens,
   ejercicio,
-  ejercicioActivo,
   fechaInicial,
   cargoInicial,
   categoriaInicial,
@@ -75,37 +75,12 @@ export default function EditarCargoHistorial({
     setError("");
     setGuardando(true);
     try {
-      const { data, error: errorHistorial } = await supabase
-        .from("HISTORIAL_SOCIOS")
-        .update({
-          Fecha_Alta_Baja: fechaConvertida,
-          Cargo: cargo.trim() || null,
-          CategoriaCargo: categoria || null,
-        })
-        .eq("ID", id)
-        .eq("NUMCENS", numcens)
-        .select("ID");
-
-      if (errorHistorial) throw errorHistorial;
-      if (!data || data.length !== 1) {
-        throw new Error("No se pudo confirmar la actualización del historial. Comprueba los permisos.");
-      }
-
-      // Conservar el comportamiento previo para el cargo del ejercicio activo.
-      if (
-        ejercicioActivo !== null &&
-        Number(ejercicio) === Number(ejercicioActivo)
-      ) {
-        const { error: errorSocio } = await supabase
-          .from("SOCIOS")
-          .update({ CARREG: cargo.trim() || null })
-          .eq("NUMCENS", numcens);
-        if (errorSocio) {
-          setError("Historial guardado, pero no se pudo actualizar el cargo actual del socio.");
-          await onGuardado?.();
-          return;
-        }
-      }
+      const { error: errorHistorial } = await (supabase as any).rpc("contabilidad_v2_guardar_cargo",{
+        p_numcens:numcens,p_ejercicio:ejercicio,p_id_historial:id,
+        p_cargo:cargo.trim()||null,p_categoria:categoria||null,
+        p_fecha:fechaConvertida,p_editar_fecha:true,p_config:null
+      });
+      if(errorHistorial)throw errorHistorial;
 
       await onGuardado?.();
       setEditando(false);
@@ -159,7 +134,7 @@ export default function EditarCargoHistorial({
                 id={`cargo-hist-${id}`}
                 value={cargo}
                 onChange={(e) => setCargo(e.target.value)}
-                placeholder="Cargo"
+                placeholder="Cargo" maxLength={120}
                 className="min-w-0 w-full border border-zinc-300 px-2 py-1.5 text-xs outline-none focus:border-red-900"
               />
             </div>

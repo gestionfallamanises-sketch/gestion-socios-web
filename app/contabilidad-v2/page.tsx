@@ -1249,6 +1249,7 @@ type ImporteBorrador={IDCuota:Id;NUMCENS:Id;Socio:string;Importe:Importe;Maximo:
 
 function EditarImportesBorrador({remesa,reciboId,cerrar,guardado}:{remesa:Remesa;reciboId?:Id;cerrar:()=>void;guardado:()=>void}){
   const dialogo=useRef<HTMLDialogElement>(null);
+  const seleccionTodos=useRef<HTMLInputElement>(null);
   const [filas,setFilas]=useState<ImporteBorrador[]>([]);
   const [valores,setValores]=useState<Record<number,string>>({});
   const [buscar,setBuscar]=useState("");
@@ -1275,6 +1276,23 @@ function EditarImportesBorrador({remesa,reciboId,cerrar,guardado}:{remesa:Remesa
   },[remesa.IDRemesa,reciboId]);
   const visibles=filas.filter(f=>(verTodos||reciboId==null||f.Recibos?.includes(reciboId))&&normalizar(f.NUMCENS+" "+f.Socio).includes(normalizar(buscar)));
   const nuevo=(f:ImporteBorrador)=>importeCentro(valores[f.IDCuota]??"");
+  const visiblesMarcados=visibles.filter(f=>nuevo(f)===0).length;
+  const todosMarcados=visibles.length>0&&visiblesMarcados===visibles.length;
+  const algunosMarcados=visiblesMarcados>0&&!todosMarcados;
+  const todaRemesaVisible=visibles.length===filas.length;
+  useEffect(()=>{
+    if(seleccionTodos.current)seleccionTodos.current.indeterminate=algunosMarcados;
+  },[algunosMarcados]);
+  function marcarVisibles(marcado:boolean){
+    setValores(prev=>{
+      const siguientes={...prev};
+      for(const f of visibles){
+        if(marcado)siguientes[f.IDCuota]="0.00";
+        else if(importeCentro(prev[f.IDCuota]??"")===0)siguientes[f.IDCuota]=(cent(f.Importe)/100).toFixed(2);
+      }
+      return siguientes;
+    });
+  }
   const cambiado=(f:ImporteBorrador)=>nuevo(f)!==cent(f.Importe);
   const invalido=(f:ImporteBorrador)=>{const n=nuevo(f);return n===null||n<0||n>cent(f.Maximo);};
   const cambios=filas.filter(cambiado);
@@ -1302,17 +1320,21 @@ function EditarImportesBorrador({remesa,reciboId,cerrar,guardado}:{remesa:Remesa
     </div>
     <div className="space-y-2 pt-3">
       <div className="flex flex-wrap items-center gap-3">
-        <input autoFocus className={campo+" !py-1.5"} placeholder="Buscar socio…" value={buscar} onChange={e=>setBuscar(e.target.value)}/>
+        <input autoFocus className={campo+" !py-1.5"} placeholder="Buscar socio…" value={buscar} disabled={guardando} onChange={e=>setBuscar(e.target.value)}/>
         {reciboId!=null&&<button type="button" className={boton+" !py-1.5 !text-xs"} onClick={()=>{setVerTodos(v=>!v);setBuscar("");}}>{verTodos?"Solo este recibo":"Ver todos los socios"} </button>}
         <span className="text-xs">{cambios.length} socio(s) modificados{retirados.length>0&&<strong className="ml-2 text-red-900">{retirados.length} para quitar</strong>}</span>
         <span className="ml-auto text-sm">Total remesa: <strong className="text-red-900">{euros(totalNuevo)}</strong></span>
       </div>
       {reciboId!=null&&!verTodos&&<p className="text-xs font-medium">Mostrando los socios de este recibo.</p>}
-      <p className="text-xs text-zinc-600">Modifica el importe total del socio en esta remesa. Si tiene varios pagadores, se conserva su porcentaje y se actualizan sus recibos. El máximo es su saldo disponible. Marca Quitar (o escribe 0,00 €) para retirar las líneas de ese socio del borrador.</p>
+      <p className="text-xs text-zinc-600">Modifica el importe total del socio en esta remesa. Si tiene varios pagadores, se conserva su porcentaje y se actualizan sus recibos. El máximo es su saldo disponible. Marca Quitar o usa la casilla de la cabecera para quitar todos los socios visibles. Si buscas un socio o filtras un recibo, solo se seleccionan los visibles. Los cambios se aplican al guardar.</p>
       {cargando&&<p className="text-sm text-zinc-500">Cargando importes…</p>}
       {error&&<p role="alert" className="border border-red-200 bg-red-50 p-2 text-sm text-red-900">{error}</p>}
       <div className="max-h-[55vh] overflow-auto border border-zinc-200">
-        <table className="w-full text-xs"><thead className="sticky top-0"><tr>{["N.º socio","Socio","Propuesto","Máximo","Importe a girar","Quitar"].map(t=><th key={t} className={cab}>{t}</th>)}</tr></thead>
+        <table className="w-full text-xs"><thead className="sticky top-0"><tr>{["N.º socio","Socio","Propuesto","Máximo","Importe a girar"].map(t=><th key={t} className={cab}>{t}</th>)}
+          <th className={cab+" text-center"}><label className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap text-red-900">
+            <input ref={seleccionTodos} type="checkbox" checked={todosMarcados} disabled={cargando||guardando||visibles.length===0} onChange={e=>marcarVisibles(e.target.checked)} aria-label={todaRemesaVisible?"Quitar todos los socios de la remesa":"Quitar todos los socios visibles"}/>
+            <span>{todaRemesaVisible?"Quitar todos":"Quitar visibles"} ({visibles.length})</span>
+          </label></th></tr></thead>
           <tbody>{visibles.map(f=><tr key={f.IDCuota} className={nuevo(f)===0?"bg-red-50":cambiado(f)?"bg-amber-50":""}>
             <td className={celda}>{f.NUMCENS}</td><td className={celda}>{f.Socio}{f.Pagadores>1&&<span className="ml-1 text-[10px] text-zinc-500">({f.Pagadores} pagadores)</span>}</td>
             <td className={dineroCelda}>{euros(cent(f.Importe))}</td><td className={dineroCelda}>{euros(cent(f.Maximo))}</td>
