@@ -2,7 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import { supabase } from "@/lib/supabaseClient";
+import { createBrowserClient } from "@supabase/ssr";
+import { consultarResumenV2 } from "@/lib/contabilidadV2";
+
+const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!);
 
 export default function ImprimirSocio() {
   const params = useParams();
@@ -10,6 +13,7 @@ export default function ImprimirSocio() {
 
   const [socio, setSocio] = useState<any>(null);
   const [cargando, setCargando] = useState(true);
+  const [errorV2, setErrorV2] = useState<string | null>(null);
   const [cuotaActual, setCuotaActual] = useState<any>(null);
 const [formaPago, setFormaPago] = useState<any>(null);
 const [datosBanco, setDatosBanco] = useState<any>(null);
@@ -20,6 +24,7 @@ const [cuotasFamilia, setCuotasFamilia] = useState<any[]>([]);
 
   useEffect(() => {
     async function cargar() {
+      setCargando(true); setErrorV2(null); setCuotasFamilia([]); setFamilia(null); setMiembrosFamilia([]);
       const { data, error } = await (supabase as any)
   .from("SOCIOS_ANTIGUEDAD_CALCULADA")
         .select("*")
@@ -32,53 +37,24 @@ const [cuotasFamilia, setCuotasFamilia] = useState<any[]>([]);
 
       setSocio(data);
 
-      const { data: cuota, error: errorCuota } = await (supabase as any)
-  .from("VISTA_CUOTAS_RESUMEN")
-  .select("*")
-  .eq("NUMCENS", numcens)
-  .order("Ejercicio", { ascending: false })
-  .limit(1)
-  .maybeSingle();
-
-
-setCuotaActual(cuota);
-
-const { data: pago } = await (supabase as any)
-  .from("FORMAS_PAGO_SOCIOS")
-  .select("*")
-  .eq("NUMCENS", numcens)
-  .eq("Activo", true)
-  .maybeSingle();
-
-setFormaPago(pago);
+      const { data: ejercicioData, error: errorEjercicio } = await supabase.from("EJERCICIOS").select("Ejercicio").eq("Activo",true).maybeSingle();
+      if (errorEjercicio) { setErrorV2(errorEjercicio.message); setCargando(false); return; }
+      const { data: filas, error: errorCuota } = await consultarResumenV2(supabase,Number(ejercicioData?.Ejercicio),
+        data?.ID_Familia == null ? {numcens} : {familia:Number(data.ID_Familia)});
+      if (errorCuota) { setErrorV2(errorCuota.message); setCargando(false); return; }
+      const cuota = filas.find(c => Number(c.NUMCENS) === numcens) ?? null;
+      const pago = cuota;
+      setCuotaActual(cuota);
+      setCuotasFamilia(filas);
+      setFormaPago(pago);
 
 const numcensPagador = pago?.NUMCENS_Pagador
   ? Number(pago.NUMCENS_Pagador)
   : numcens;
 
-if (numcensPagador === numcens) {
-  setTextoPagador("Mismo socio");
-} else {
-  const { data: socioPagador } = await (supabase as any)
-  .from("SOCIOS")
-    .select("NUMCENS, Nombre, Apellidos")
-    .eq("NUMCENS", numcensPagador)
-    .maybeSingle();
-
-  if (socioPagador) {
-    setTextoPagador(
-      `${socioPagador.NUMCENS} · ${socioPagador.Apellidos}, ${socioPagador.Nombre}`
-    );
-  }
-}
-
-const { data: banco } = await supabase
-  .from("DATOS_BANCARIOS")
-  .select("*")
-  .eq("NUMCENS", numcensPagador)
-  .maybeSingle();
-
-setDatosBanco(banco);
+setTextoPagador(!pago ? "-" : pago.PagadoresExtra?.length ? pago.PagadoresExtra.map((p:any)=>p.Porcentaje+"% "+(p.TitularCuenta||"-")).join(" · ") : pago.IDPagadorExterno ? "Externo · "+(pago.PagadorNombre||"-")
+  : numcensPagador===numcens ? "Mismo socio" : numcensPagador+" · "+(pago.PagadorNombre||"-"));
+setDatosBanco(pago ? {IBAN:pago.PagadoresExtra?.length ? "Varias cuentas: "+pago.PagadoresExtra.map((p:any)=>p.IBAN||"-").join(" · ") : pago.IBANPagador} : null);
 
 if (data?.ID_Familia) {
   const { data: familiaData } = await (supabase as any)
@@ -98,17 +74,6 @@ if (data?.ID_Familia) {
     const miembros = miembrosData || [];
     setMiembrosFamilia(miembros);
   
-    const numeros = miembros.map((m: any) => m.NUMCENS);
-  
-    if (numeros.length > 0) {
-      const { data: cuotasData } = await (supabase as any)
-  .from("VISTA_CUOTAS_RESUMEN")
-        .select("*")
-        .in("NUMCENS", numeros)
-        .eq("Ejercicio", cuota?.Ejercicio);
-  
-      setCuotasFamilia(cuotasData || []);
-    }
   }
 
       setCargando(false);
@@ -120,6 +85,8 @@ if (data?.ID_Familia) {
   if (cargando) {
     return <div className="p-8">Cargando ficha...</div>;
   }
+
+  if (errorV2) return <div role="alert" className="p-8 text-red-900">No se ha podido consultar Contabilidad V2: {errorV2}</div>;
 
   if (!socio) {
     return <div className="p-8">Socio no encontrado.</div>;
@@ -278,16 +245,12 @@ if (data?.ID_Familia) {
 
     <Dato
       label="Pagado"
-      value={`${Number(
-        cuotaActual?.TotalPagado || 0
-      ).toFixed(2)} €`}
+      value={cuotaActual ? `${Number(cuotaActual.TotalPagado).toFixed(2)} €` : "-"}
     />
 
     <Dato
       label="Pendiente"
-      value={`${Number(
-        cuotaActual?.Pendiente || 0
-      ).toFixed(2)} €`}
+      value={cuotaActual ? `${Number(cuotaActual.Pendiente).toFixed(2)} €` : "-"}
     />
   </div>
 

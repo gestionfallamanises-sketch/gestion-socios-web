@@ -2,7 +2,8 @@ import React from "react";
 import EdicionFichaSocio from "../../components/EdicionFichaSocio";
 import Link from "next/link";
 import Sidebar from "../../components/Sidebar";
-import { supabase } from "../../../lib/supabaseClient";
+import { crearClienteServidorV2 } from "@/lib/supabaseServerV2";
+import { consultarResumenV2 } from "@/lib/contabilidadV2";
 import HistorialSocioModal from "../../components/HistorialSocioModal";
 import ExcelSocioButton from "../../components/ExcelSocioButton";
 import LoteriaSocioDesplegable from "../../components/LoteriaSocioDesplegable";
@@ -18,6 +19,7 @@ export default async function SocioPage({
 }) {
   
   const { numcens } = await params;
+  const supabase = await crearClienteServidorV2();
   const { fromFamilia } = await searchParams;
 
   const { data: socio, error } = await supabase
@@ -59,37 +61,12 @@ export default async function SocioPage({
     .order("Apellidos", { ascending: true });
 
     const miembrosFamiliaAny = (miembrosFamilia as any[]) || [];
-    const numsFamilia = miembrosFamiliaAny.map((m) => m.NUMCENS);
-
-  const { data: cuotasFamilia } =
-    numsFamilia.length > 0
-      ? await supabase
-      .from("VISTA_CUOTAS_RESUMEN")
-          .select("*")
-          .in("NUMCENS", numsFamilia)
-          .eq("Ejercicio", 2027)
-          .order("Ejercicio", { ascending: false })
-      : { data: [] };
-
-
-  const { data: cuotaActual } = await supabase
-  .from("VISTA_CUOTAS_RESUMEN")
-    .select("*")
-    .eq("NUMCENS", (socio as any).NUMCENS)
-    .eq("Ejercicio", 2027)
-    .order("Ejercicio", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-    const { data: resumenCuotaActual } = (cuotaActual as any)?.IDCuotaSocio
-  ? await (supabase as any)
-      .from("VISTA_CUOTAS_RESUMEN")
-      .select("*")
-      .eq("IDCuotaSocio", (cuotaActual as any)?.IDCuotaSocio)
-      .maybeSingle()
-  : { data: null };
-
-const resumenCuotaActualAny = resumenCuotaActual as any;
+  const { data: ejercicioData } = await supabase.from("EJERCICIOS").select("Ejercicio").eq("Activo", true).maybeSingle();
+  const ejercicioActual = Number(ejercicioData?.Ejercicio);
+  const { data: cuotasFamilia, error: errorCuotas } = await consultarResumenV2(supabase, ejercicioActual,
+    socioAny.ID_Familia == null ? { numcens: Number(numcens) } : { familia: Number(socioAny.ID_Familia) });
+  const cuotaActual = cuotasFamilia.find(c => Number(c.NUMCENS) === Number(numcens)) ?? null;
+  const resumenCuotaActualAny = cuotaActual;
 
 const { data: monedero } = await supabase
   .from("MONEDEROS")
@@ -104,27 +81,15 @@ const monederoAny = monedero as any;
     .from("DATOS_BANCARIOS")
     .select("*")
     .eq("NUMCENS", (socio as any).NUMCENS)
+    .or("Activo.eq.true,Activo.is.null")
     .maybeSingle();
 
     const datosBancoAny = datosBanco as any;
 
-    const { data: formaPago } = await supabase
-  .from("FORMAS_PAGO_SOCIOS")
-  .select("*")
-  .eq("NUMCENS", (socio as any).NUMCENS)
-  .eq("Activo", true)
-  .maybeSingle();
+  const formaPagoAny = cuotaActual;
 
-  const formaPagoAny = formaPago as any;
-
-  const { data: pagadoresExtra } = await supabase
-  .from("PAGADORES_EXTRA_CUOTA")
-  .select("*")
-  .eq("NUMCENS", (socio as any).NUMCENS)
-  .eq("Activo", true)
-  .order("ID", { ascending: true });
-
-const pagadoresExtraAny = (pagadoresExtra as any[]) || [];
+  // El resumen de V2 ya devuelve el reparto activo y el pagador efectivo.
+  const pagadoresExtraAny = Array.isArray(cuotaActual?.PagadoresExtra) ? cuotaActual.PagadoresExtra : [];
 
 const { data: socioPagador } =
   formaPagoAny?.NUMCENS_Pagador
@@ -143,6 +108,8 @@ const textoPagador =
             `${Number(p.Porcentaje || 0)}% ${p.TitularCuenta || "-"}`
         )
         .join(" · ")
+    : formaPagoAny?.IDPagadorExterno
+    ? formaPagoAny.PagadorNombre || "Pagador externo"
     : !formaPagoAny?.NUMCENS_Pagador ||
       Number(formaPagoAny.NUMCENS_Pagador) === Number((socio as any).NUMCENS)
     ? "Mismo socio"
@@ -193,7 +160,7 @@ const textoResponsableLoteria = grupoLoteria
     return (cuotasFamilia as any[])?.find(
       (c) =>
         Number(c.NUMCENS) === Number(numcensMiembro) &&
-        Number(c.Ejercicio) === 2027
+        Number(c.Ejercicio) === ejercicioActual
     );
   }
 
@@ -217,10 +184,10 @@ const textoResponsableLoteria = grupoLoteria
     Imprimir / Excel V2
   </Link>
   <details className="relative">
-    <summary className="cursor-pointer border border-zinc-300 bg-white px-3 py-2 text-xs">Imprimir / Excel ficha anterior</summary>
+    <summary className="cursor-pointer border border-zinc-300 bg-white px-3 py-2 text-xs">Imprimir / Excel ficha completa</summary>
     <div className="absolute right-0 z-30 mt-1 flex flex-col gap-2 whitespace-nowrap border border-zinc-200 bg-white p-2 shadow">
-      <ExcelSocioButton socio={socioAny} cuota={resumenCuotaActualAny || cuotaActual} formaPago={formaPagoAny} pagador={textoPagador} iban={datosBancoAny?.IBAN || ""} familia={miembrosFamiliaAny}/>
-      <Link href={`/socios/${numcens}/imprimir`} target="_blank" className="bg-red-900 px-4 py-2 text-sm font-medium text-white hover:bg-red-950">Imprimir ficha anterior</Link>
+      {!errorCuotas && <ExcelSocioButton socio={socioAny} cuota={resumenCuotaActualAny || cuotaActual} formaPago={formaPagoAny} pagador={textoPagador} iban={cuotaActual?.PagadoresExtra?.length ? cuotaActual.PagadoresExtra.map((p:any)=>p.IBAN||"-").join(" · ") : cuotaActual?.IBANPagador || ""} familia={miembrosFamiliaAny}/>}
+      <Link href={`/socios/${numcens}/imprimir`} target="_blank" className="bg-red-900 px-4 py-2 text-sm font-medium text-white hover:bg-red-950">Imprimir ficha completa</Link>
     </div>
   </details>
   </div>
@@ -280,6 +247,7 @@ const textoResponsableLoteria = grupoLoteria
 <EdicionFichaSocio seccion="configuracion" numcens={Number(numcens)} estado={String(socioAny.Estado || "")}
  socio={socioAny} banco={datosBancoAny} formaPago={formaPagoAny}
  loteria={{falla:Number(grupoLoteria?.PapeletasFalla || 0), virgen:Number(grupoLoteria?.PapeletasVirgen || 0), navidad:Number(grupoLoteria?.PapeletasNavidad || 0), nino:Number(grupoLoteria?.PapeletasNino || 0), responsable:textoResponsableLoteria}} />
+{errorCuotas && <p role="alert" className="mb-2 border border-red-200 bg-red-50 p-3 text-sm text-red-900">No se han podido consultar las cuotas V2: {errorCuotas.message}</p>}
 <DatosPagoFichaV2 seccion="pago" numcens={Number(numcens)} estado={String(socioAny.Estado || "")}
  socio={socioAny} banco={datosBancoAny} formaPago={formaPagoAny} cuota={cuotaActual as any} textoPagador={textoPagador} pagadoresExtra={pagadoresExtraAny}/>
 

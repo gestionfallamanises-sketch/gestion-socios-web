@@ -32,7 +32,7 @@ export default function NuevoSocioPage() {
     Direccion: "",
     CodigoPostal: "",
     FechaNacimiento: "",
-    FechaPrimerAlta: new Date().toISOString().slice(0, 10),
+    FechaPrimerAlta: new Intl.DateTimeFormat("sv-SE", {timeZone:"Europe/Madrid", year:"numeric", month:"2-digit", day:"2-digit"}).format(new Date()),
     NIF: "",
   });
 
@@ -197,12 +197,14 @@ async function comprobarNifDuplicado(nif: string) {
 
       // UNA llamada RPC, UNA transacción. Si algún paso falla no queda un alta parcial.
       const { data, error: errorAlta } = await (supabase as any).rpc(
-        "alta_socio_completa",
+        "contabilidad_v2_alta_socio",
         {
           p_datos: {
             NUMCENS: numcens,
             Ejercicio: ejercicioActivo,
             IDCuota: tipoCuota,
+            ImporteEsperado: tiposCuota.find(t=>String(t.IDCuota)===tipoCuota)?.Importe,
+            PermitirNIFDuplicado: continuarConNifDuplicado,
             ID_Familia: idFamilia,
             NUMCENS_Pagador: pagador ? Number(pagador) : numcens,
             Metodo: metodoPago,
@@ -226,7 +228,8 @@ async function comprobarNifDuplicado(nif: string) {
       if (Number(data) !== numcens) throw new Error("No se recibió confirmación correcta del alta.");
 
       setAltaIniciada(true);
-      router.push(`/socios/${numcens}/editar`);
+      if (metodoPago === "Banco" && !pagador) window.alert("Socio creado en V2. Completa sus datos bancarios en la ficha antes de preparar su primer recibo.");
+      router.push(`/socios/${numcens}`);
       router.refresh();
     } catch (err: any) {
       setError(err?.message || "No se ha podido crear el socio.");
@@ -248,7 +251,7 @@ async function comprobarNifDuplicado(nif: string) {
         <main className="mx-auto max-w-7xl border border-zinc-200 bg-white shadow-sm">
           <div className="border-l-4 border-red-900 px-4 py-2">
             <h1 className="text-xl font-bold text-zinc-900">Nuevo socio</h1>
-            <p className="text-xs text-zinc-600">Crear un nuevo socio</p>
+            <p className="text-xs text-zinc-600">Crear un nuevo socio y su cuota directamente en Contabilidad V2</p>
           </div>
 
           {avisoEconomico && <div className="mx-6 mt-4 border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">{avisoEconomico}</div>}

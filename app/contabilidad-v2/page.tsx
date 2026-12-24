@@ -60,6 +60,7 @@ const formato = new Intl.NumberFormat("es-ES", {style:"currency", currency:"EUR"
 const ordenNombre = new Intl.Collator("es", {sensitivity:"base", numeric:true});
 const titulo = (c: Cuota) => [c.Apellidos, c.Nombre].filter(Boolean).join(", ") || "Socio " + c.NUMCENS;
 const normalizar = (v: unknown) => String(v ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();
+const esSocioActivo = (c: Cuota) => normalizar(c.EstadoSocio) === "activo";
 const cent = (v: Importe | undefined) => Math.round(Number(v ?? 0) * 100);
 const euros = (v: number) => formato.format(v / 100);
 const suma = (v: number[]) => v.reduce((a,b) => a+b, 0);
@@ -86,13 +87,13 @@ type Pago = {cuotas:Cuota[];operacionOriginal?:string;montos?:Record<number,numb
 const boton = "border border-zinc-300 bg-white px-3 py-2 text-sm font-medium hover:bg-zinc-50 disabled:opacity-50";
 const campo = "border border-zinc-300 bg-white px-3 py-2 text-sm outline-none focus:border-red-900";
 
-function Totales({filas}: {filas: Fila[]}) {
+function Totales({filas,cobradoEjercicio}: {filas: Fila[]; cobradoEjercicio?:number}) {
   const valor = (f: keyof Cuota) => suma(filas.map(x=>cent(x.cuota[f] as Importe)));
   const items = [
-    {label:"Socios", value:filas.length.toLocaleString("es-ES"), style:"text-zinc-900"},
+    {label:"Socios activos", value:filas.length.toLocaleString("es-ES"), style:"text-zinc-900"},
     {label:"Cuotas anuales", value:euros(valor("ImporteAnual")), style:"text-zinc-900"},
     {label:"Gastos añadidos", value:euros(suma(filas.map(f=>f.gastos))), style:"text-amber-800"},
-    {label:"Cobrado neto", value:euros(suma(filas.map(f=>f.cobrado))), style:"text-emerald-700"},
+    {label:cobradoEjercicio!=null?"Cobrado neto total":"Cobrado neto activos", value:euros(cobradoEjercicio??suma(filas.map(f=>f.cobrado))), style:"text-emerald-700"},
     {label:"Pendiente total", value:euros(valor("Pendiente")), style:"text-red-900"},
     {label:"Saldo a favor", value:euros(valor("AFavor")), style:"text-emerald-700"},
   ];
@@ -805,7 +806,7 @@ function SimularOrdinaria({datos,cerrar,plazoInicial,cargado}:{datos:Datos;cerra
   const [vencimiento,setVencimiento]=useState(destino?.FechaVencimiento&&destino.FechaVencimiento.slice(0,10)>=hoy()?destino.FechaVencimiento.slice(0,10):"");
   const [guardando,setGuardando]=useState(false);
   const ocupado=cargando||guardando;
-  const especiales=datos.cuotas.filter(c=>banco(c)&&c.NumeroPlazos!==10&&cent(c.PendienteCuota)>0);
+  const especiales=datos.cuotas.filter(c=>esSocioActivo(c)&&banco(c)&&c.NumeroPlazos!==10&&cent(c.PendienteCuota)>0);
   useEffect(()=>{
     const d=destino?.FechaVencimiento?.slice(0,10);
     setVencimiento(d&&d>=hoy()?d:"");
@@ -1529,7 +1530,7 @@ function Remesas({datos,id,setId,actualizar}: {datos:Datos;id:Id|null;setId:(id:
     {editarImportes&&<EditarImportesBorrador remesa={editarImportes.remesa} reciboId={editarImportes.reciboId} cerrar={()=>setEditarImportes(null)} guardado={()=>{const remesaId=editarImportes.remesa.IDRemesa;setEditarImportes(null);setDetalle(null);actualizar("Importes actualizados en el borrador. Todavía no se ha contabilizado el cobro.",remesaId);}}/>}
     {cuotaExtra&&(cuotaExtra.Tipo==="ORDINARIA"?
       <AgregarPlazosEspecialesModal key={cuotaExtra.IDRemesa} remesa={cuotaExtra} cerrar={()=>setCuotaExtra(null)} guardado={cantidad=>{const remesaId=cuotaExtra.IDRemesa;setCuotaExtra(null);setDetalle(null);actualizar(cantidad+" plazo(s) añadidos al borrador. Todavía no se ha contabilizado el cobro.",remesaId);}}/>:
-      <AgregarCuotaExtraModal remesa={cuotaExtra} cuotas={datos.cuotas} cerrar={()=>setCuotaExtra(null)} guardado={()=>{const remesaId=cuotaExtra.IDRemesa;setCuotaExtra(null);actualizar("Recibo añadido al borrador. Todavía no se ha contabilizado el cobro.",remesaId);}}/>)}
+      <AgregarCuotaExtraModal remesa={cuotaExtra} cuotas={datos.cuotas.filter(esSocioActivo)} cerrar={()=>setCuotaExtra(null)} guardado={()=>{const remesaId=cuotaExtra.IDRemesa;setCuotaExtra(null);actualizar("Recibo añadido al borrador. Todavía no se ha contabilizado el cobro.",remesaId);}}/>)}
     {accionBanco&&<OperacionBancoModal accion={accionBanco} cerrar={()=>setAccionBanco(null)} guardado={mensaje=>{const remesaId=accionBanco.remesa.IDRemesa;setAccionBanco(null);actualizar(mensaje,remesaId);}}/>}
     {simular&&<SimularOrdinaria datos={datos} plazoInicial={plazoInicial} cerrar={()=>setSimular(false)} cargado={idNuevo=>{setSimular(false);setBusqueda("");setDevueltos(false);actualizar("Recibos añadidos a la remesa existente. Revisa los plazos especiales y el Excel antes de confirmar el cobro.",idNuevo);}}/>}
     {prevision&&<PrevisualizarRecobro ids={prevision} recibos={datos.recibos} cerrar={()=>setPrevision(null)} creado={idNuevo=>actualizar("Remesa extraordinaria E"+idNuevo+" generada como borrador. No se ha cobrado ni enviado al banco.",idNuevo)}/>}
@@ -1748,7 +1749,7 @@ function informeCuotas(filas:Fila[],esBanco:boolean):Informe{
     columnas,moneda:columnas.map((_,i)=>i).filter(i=>i>=3),filas:registros};
 }
 
-function informeResumen(filas:Fila[]):Informe{
+function informeResumen(filas:Fila[],cobradoNoActivos:number):Informe{
   function valores(nombre:string,fs:Fila[]):CeldaInforme[]{
     return [nombre,fs.length,
       aEuros(suma(fs.map(f=>cent(f.cuota.ImporteAnual)))),aEuros(suma(fs.map(f=>f.gastos))),
@@ -1758,10 +1759,12 @@ function informeResumen(filas:Fila[]):Informe{
   const grupos=[{nombre:"Banco",filas:filas.filter(f=>banco(f.cuota))},
     {nombre:"Caja",filas:filas.filter(f=>caja(f.cuota))},
     {nombre:"Otros",filas:filas.filter(f=>!banco(f.cuota)&&!caja(f.cuota))}];
-  return {titulo:"Contabilidad V2 · Resumen · "+EJERCICIO,archivo:"contabilidad_v2_resumen_"+EJERCICIO,
-    columnas:["Forma de pago","Socios","Cuota anual","Gastos añadidos","Cobrado","Pendiente","A favor"],
+  return {titulo:"Contabilidad V2 · Resumen del ejercicio · "+EJERCICIO,archivo:"contabilidad_v2_resumen_"+EJERCICIO,
+    columnas:["Forma de pago","Socios activos","Cuota anual","Gastos añadidos","Cobrado","Pendiente","A favor"],
     moneda:[2,3,4,5,6],filas:[...grupos.filter(g=>g.filas.length).map(g=>({valores:valores(g.nombre,g.filas)})),
-      {tipo:"total",valores:valores("TOTAL",filas)}]};
+      {tipo:"total",valores:valores("TOTAL ACTIVOS",filas)},
+      {valores:["Cobrado socios no activos","","","",aEuros(cobradoNoActivos),"",""]},
+      {tipo:"total",valores:["TOTAL COBRADO EJERCICIO","","","",aEuros(suma(filas.map(f=>f.cobrado))+cobradoNoActivos),"",""]}]};
 }
 
 function informeRemesas(remesas:Remesa[]):Informe{
@@ -1907,19 +1910,25 @@ export default function ContabilidadV2Page() {
     for(const m of datos?.movimientos||[]){const ms=map.get(m.IDCuota);if(ms)ms.push(m);else map.set(m.IDCuota,[m]);}
     return map;
   },[datos]);
-  const filas=useMemo(()=>(datos?.cuotas||[]).map(c=>filaCuota(c,porSocio.get(c.IDCuota)||[])),[datos,porSocio]);
+  // Solo activos en todos los listados y totales operativos.
+  // No filtrar datos.cuotas ni datos.movimientos: también contienen el historial.
+  const filasHistoricas=useMemo(()=>(datos?.cuotas||[]).map(c=>filaCuota(c,porSocio.get(c.IDCuota)||[])),[datos,porSocio]);
+  const filas=useMemo(()=>filasHistoricas.filter(f=>esSocioActivo(f.cuota)),[filasHistoricas]);
+  // Las bajas no cuentan como cuotas operativas, pero conservan sus cobros netos.
+  const cobradoActivos=suma(filas.map(f=>f.cobrado));
+  const cobradoEjercicio=suma(filasHistoricas.map(f=>f.cobrado));
+  const cobradoNoActivos=cobradoEjercicio-cobradoActivos;
   const filtradas=filas.filter(f=>{
     const c=f.cuota;
     if(tab==="banco"&&!banco(c))return false;
     if(tab==="caja"&&!caja(c))return false;
-    if(tab==="cuotas"&&normalizar(c.EstadoSocio)!=="activo")return false;
     if(filtro==="pendientes"&&cent(c.Pendiente)<=0)return false;
     if(filtro==="saldados"&&(cent(c.Pendiente)>0||cent(c.AFavor)>0))return false;
     if(filtro==="favor"&&cent(c.AFavor)<=0)return false;
     return normalizar([c.NUMCENS,titulo(c),c.Familia,c.Pagador,c.NUMCENS_Pagador,c.Tarifa].join(" ")).includes(normalizar(busqueda));
   });
   const remesaSeleccionada=tab==="remesas"?datos?.remesas.find(r=>r.IDRemesa===remesaActiva):undefined;
-  const informeActual=()=>tab==="resumen"?informeResumen(filas):
+  const informeActual=()=>tab==="resumen"?informeResumen(filas,cobradoNoActivos):
     tab==="remesas"?informeRemesas(datos?.remesas||[]):tab==="cuotas"?informeGestionCuotas(filtradas):informeCuotas(filtradas,tab==="banco");
   const seleccionado=datos?.cuotas.find(c=>c.IDCuota===socio);
   const activos=useMemo(()=>{
@@ -2024,24 +2033,41 @@ export default function ContabilidadV2Page() {
       {aviso&&<div role="status" className="border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{aviso}</div>}
       {datos&&!cargando&&!error&&<>
         {tab==="resumen"&&<>
-          <Totales filas={filas}/>
+          <Totales filas={filas} cobradoEjercicio={cobradoEjercicio}/>
           <div className="overflow-x-auto border border-zinc-200 bg-white">
-            <table className="w-full text-sm"><thead><tr>{["Forma de pago","Socios","Cuota anual","Gastos añadidos","Cobrado","Pendiente","A favor"].map(t=><th key={t} className={cab}>{t}</th>)}</tr></thead>
+            <table className="w-full text-sm"><thead><tr>{["Forma de pago","Socios activos","Cuota anual","Gastos añadidos","Cobrado","Pendiente","A favor"].map(t=><th key={t} className={cab}>{t}</th>)}</tr></thead>
               <tbody>{[{nombre:"Banco",filas:filas.filter(f=>banco(f.cuota)),destino:"banco" as Pestana},{nombre:"Caja",filas:filas.filter(f=>caja(f.cuota)),destino:"caja" as Pestana},{nombre:"Otros",filas:filas.filter(f=>!banco(f.cuota)&&!caja(f.cuota)),destino:null}].filter(g=>g.filas.length).map(g=><tr key={g.nombre}>
                 <td className={celda}>{g.destino?<button className="font-semibold text-red-900 hover:underline" onClick={()=>setTab(g.destino!)}>{g.nombre}</button>:g.nombre}</td>
                 <td className={dineroCelda}>{g.filas.length}</td>
                 {[suma(g.filas.map(f=>cent(f.cuota.ImporteAnual))),suma(g.filas.map(f=>f.gastos)),suma(g.filas.map(f=>f.cobrado)),suma(g.filas.map(f=>cent(f.cuota.Pendiente))),suma(g.filas.map(f=>cent(f.cuota.AFavor)))].map((importe,i)=><td key={i} className={dineroCelda}>{euros(importe)}</td>)}
               </tr>)}</tbody>
+              <tfoot>
+                <tr className="bg-zinc-100 font-semibold">
+                  <td className={celda}>Total activos</td><td className={dineroCelda}>{filas.length}</td>
+                  {[suma(filas.map(f=>cent(f.cuota.ImporteAnual))),suma(filas.map(f=>f.gastos)),cobradoActivos,suma(filas.map(f=>cent(f.cuota.Pendiente))),suma(filas.map(f=>cent(f.cuota.AFavor)))].map((importe,i)=><td key={i} className={dineroCelda}>{euros(importe)}</td>)}
+                </tr>
+                <tr>
+                  <td className={celda}>Cobrado socios no activos</td>
+                  <td className={dineroCelda}>—</td><td className={dineroCelda}>—</td><td className={dineroCelda}>—</td>
+                  <td className={dineroCelda+" text-emerald-700"}>{euros(cobradoNoActivos)}</td>
+                  <td className={dineroCelda}>—</td><td className={dineroCelda}>—</td>
+                </tr>
+                <tr className="bg-emerald-50 font-semibold">
+                  <td className={celda} colSpan={4}>Total cobrado ejercicio</td>
+                  <td className={dineroCelda+" text-emerald-700"}>{euros(cobradoEjercicio)}</td>
+                  <td className={dineroCelda}>—</td><td className={dineroCelda}>—</td>
+                </tr>
+              </tfoot>
             </table>
           </div>
-          <div className="border border-zinc-200 bg-white p-4 text-sm text-zinc-600">{datos.movimientos.length.toLocaleString("es-ES")} movimientos registrados · {datos.remesas.length} remesas. Los datos corresponden a la copia migrada, no a cambios posteriores en el sistema anterior.</div>
+          <div className="border border-zinc-200 bg-white p-3 text-xs text-zinc-600">Cuotas, gastos añadidos y saldos de socios activos. Cobrado neto total: incluye el histórico de los socios de baja. Se conservan {datos.movimientos.length.toLocaleString("es-ES")} movimientos y {datos.remesas.length} remesas.</div>
         </>}
         {(tab==="banco"||tab==="caja")&&<>
           <Totales filas={filtradas}/>
           <div className="flex flex-wrap items-center gap-3">
             <input aria-label="Buscar socios" className={campo+" w-full sm:w-80"} placeholder="Buscar nombre, socio, familia o pagador…" value={busqueda} onChange={e=>setBusqueda(e.target.value)}/>
             <select aria-label="Filtrar por saldo" className={campo} value={filtro} onChange={e=>setFiltro(e.target.value as Filtro)}>
-              <option value="todos">Todos los socios</option><option value="pendientes">Con saldo pendiente</option><option value="saldados">Saldo cero</option><option value="favor">Con saldo a favor</option>
+              <option value="todos">Todos los socios activos</option><option value="pendientes">Con saldo pendiente</option><option value="saldados">Saldo cero</option><option value="favor">Con saldo a favor</option>
             </select>
             <span className="text-sm text-zinc-500">{filtradas.length} socios visibles</span>
           </div>

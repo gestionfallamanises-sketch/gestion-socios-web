@@ -3,7 +3,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import Sidebar from "@/app/components/Sidebar";
-import { supabase } from "@/lib/supabaseClient";
+import { createBrowserClient } from "@supabase/ssr";
+const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!,process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!);
 
 export default function NuevaFamiliaPage() {
   const [nombreFamilia, setNombreFamilia] = useState("");
@@ -13,26 +14,19 @@ export default function NuevaFamiliaPage() {
 
   async function crearFamilia(e: React.FormEvent) {
     e.preventDefault();
+    if(guardando || !nombreFamilia.trim()) return;
     setError(null);
     setGuardando(true);
-
-    const { data, error } = await (supabase as any)
-      .from("FAMILIAS")
-      .insert({
-        Nombre_Familia: nombreFamilia,
-        Observaciones: observaciones || null,
-      })
-      .select()
-      .single();
-
-    setGuardando(false);
-
-    if (error) {
-      setError(error.message);
-      return;
-    }
-
-    window.location.href = `/familias/${(data as any).ID_Familia}`;
+    try {
+      const {data:ejercicio,error:e}=await supabase.from("EJERCICIOS").select("Ejercicio").eq("Activo",true).single();
+      if(e)throw e;
+      const {data,error}=await (supabase as any).rpc("contabilidad_v2_crear_familia",{
+        p_ejercicio:Number(ejercicio.Ejercicio),p_nombre:nombreFamilia,p_observaciones:observaciones||null,
+      });
+      if(error)throw error;
+      window.location.href="/familias/"+data;
+    } catch(e:any) {setError(e?.message||"No se pudo crear la familia.");}
+    finally {setGuardando(false);}
   }
 
   return (

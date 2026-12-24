@@ -48,13 +48,16 @@ export default function ExcelSocioButton({
       ["CUOTA Y PAGO", ""],
       ["Ejercicio", cuota?.Ejercicio || ""],
       ["Tipo cuota", cuota?.Descripcion || cuota?.TipoCuota || cuota?.IDCuota || ""],
-      ["Importe", Number(cuota?.Importe || 0)],
+      ["Importe", cuota ? Number(cuota.Importe) : ""],
       ["Forma de pago", formaPago?.Metodo || ""],
       ["Nº plazos", formaPago?.NumeroPlazos || ""],
       ["Pagador", pagador || ""],
       ["IBAN", iban || ""],
-      ["Pagado", Number(cuota?.TotalPagado || 0)],
-      ["Pendiente", Number(cuota?.Pendiente || 0)],
+      ["Cobrado neto", cuota ? Number(cuota.TotalPagado) : ""],
+      ["Gastos añadidos", cuota ? Number(cuota.GastosAnadidos || 0) : ""],
+      ["Gastos pendientes", cuota ? Number(cuota.GastosPendientes || 0) : ""],
+      ["Pendiente", cuota ? Number(cuota.Pendiente) : ""],
+      ["Saldo a favor", cuota ? Number(cuota.AFavor || 0) : ""],
     ];
 
     const hojaSocio = XLSX.utils.aoa_to_sheet(datosSocio);

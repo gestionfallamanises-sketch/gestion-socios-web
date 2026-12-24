@@ -29,53 +29,21 @@ export default function ExportarRemesaExcelButton({
   }
 
   function exportarExcel() {
-    const esBanco = filas?.[0]?.NombreDeudor !== undefined;
-
-    const datos = esBanco
-      ? filas.map((fila) => ({
-          "NOMBRE DEUDOR": fila.NombreDeudor || "",
-          "REFERENCIA MANDATO": fila.ReferenciaMandato || "",
-          "CUENTA CARGO": fila.IBAN || "",
-          "CONCEPTO": Array.isArray(fila.Concepto)
-            ? `${fila.Concepto.join("-")}/${ejercicio || ""}/${
-                fila.Lineas?.[0]?.NumeroPlazo || ""
-              }`
-            : fila.Concepto || "",
-          "FECHA FIRMA MANDATO": formatearFecha(fila.FechaMandato),
-          "REFERENCIA ADEUDO": fila.ReferenciaAdeudo || "",
-          "FECHA VENCIMIENTO": formatearFecha(fechaVencimiento),
-          "IMPORTE": Number(fila.Importe || 0).toFixed(2),
-          "TIPO DE ADEUDO": "RCUR",
-        }))
-      : filas.map((fila) => {
-          const ejercicioFinal =
-            fila.CUOTAS_SOCIOS?.Ejercicio ||
-            fila.Ejercicio ||
-            fila.EjercicioRemesa ||
-            "";
-
-          const numeroPlazo =
-            fila.CUOTAS_PLAZOS?.NumeroPlazo ||
-            fila.NumeroPlazo ||
-            "";
-
-          const referencia =
-            fila.Concepto ||
-            `${fila.NUMCENS || "?"}-${ejercicioFinal || "?"}-${numeroPlazo || "?"}`;
-
-          return {
-            "SOCIO CUOTA": `${fila.NUMCENS || ""} · ${
-              fila.socioCuotaNombre || ""
-            }`,
-            "PAGADOR": fila.NUMCENS_Pagador || "",
-            "REFERENCIA MANDATO": referencia,
-            "CUOTA / PLAZO": `Cuota ${ejercicioFinal} - Plazo ${numeroPlazo}`,
-            "IMPORTE": `${Number(fila.Importe || 0).toLocaleString("es-ES", {
-              minimumFractionDigits: 2,
-              maximumFractionDigits: 2,
-            })} €`,
-          };
-        });
+    const datos = filas.map((fila) => ({
+      "NOMBRE DEUDOR": fila.NombreDeudor || "",
+      "REFERENCIA MANDATO": fila.ReferenciaMandato || "",
+      "CUENTA CARGO": fila.IBAN || "",
+      "CONCEPTO": Array.isArray(fila.Concepto)
+        ? `${fila.Concepto.join("-")}/${ejercicio || ""}/${
+            fila.Lineas?.[0]?.NumeroPlazo || ""
+          }`
+        : fila.Concepto || "",
+      "FECHA FIRMA MANDATO": formatearFecha(fila.FechaMandato),
+      "REFERENCIA ADEUDO": fila.ReferenciaAdeudo || "",
+      "FECHA VENCIMIENTO": formatearFecha(fechaVencimiento),
+      "IMPORTE": Number(fila.Importe || 0).toFixed(2),
+      "TIPO DE ADEUDO": "RCUR",
+    }));
 
     const hoja = XLSX.utils.json_to_sheet(datos);
 

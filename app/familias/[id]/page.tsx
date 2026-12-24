@@ -1,14 +1,11 @@
 import React from "react";
 import Link from "next/link";
 
-import { supabase } from "../../../lib/supabaseClient";
+import { crearClienteServidorV2 } from "@/lib/supabaseServerV2";
+import { consultarResumenV2 } from "@/lib/contabilidadV2";
 
-import AddMemberForm from "../../components/AddMemberForm";
-import MakeTitularButton from "../../components/MakeTitularButton";
-import RemoveMemberButton from "../../components/RemoveMemberButton";
-import TrasladarFamiliaButton from "../../components/TrasladarFamiliaButton";
 import PrintButton from "../../components/PrintButton";
-import EditarConfiguracionSocio from "../../components/EditarConfiguracionSocio";
+import { FamiliaV2Acciones, MiembroV2Acciones } from "../../components/GestionFamiliaV2";
 
 export default async function FamiliaPage({
   params,
@@ -16,6 +13,7 @@ export default async function FamiliaPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
+  const supabase = await crearClienteServidorV2();
 
   const { data: ejercicioActivoData } = await supabase
   .from("EJERCICIOS")
@@ -43,123 +41,27 @@ const { data: miembros } = await supabase
 
   const miembrosAny = (miembros || []) as any[];
 
-  const { data: titular } = await supabase
+  const { data: titular } = familiaAny?.Titular_NUMCENS != null ? await supabase
     .from("SOCIOS")
     .select("*")
     .eq("NUMCENS", (familia as any)?.Titular_NUMCENS)
-    .single();
+    .single() : {data:null};
 
     const titularAny = titular as any;
 
-    const { data: datosBancoTitular } = titular
-  ? await supabase
-      .from("DATOS_BANCARIOS")
-      .select("IBAN")
-      .eq("NUMCENS", titularAny?.NUMCENS)
-      .maybeSingle()
-  : { data: null };
-
-  const datosBancoTitularAny = datosBancoTitular as any;
-
-  const numsFamilia = miembrosAny?.map((s) => s.NUMCENS) || [];
-
-  const { data: formasPagoFamilia, error: errorFormasPago } =
-  numsFamilia.length > 0
-    ? await supabase
-        .from("FORMAS_PAGO_SOCIOS")
-        .select("*")
-        .in(
-          "NUMCENS",
-          numsFamilia.map((num) => Number(num))
-        )
-        .eq("Activo", true)
-    : { data: [], error: null };
-
-if (errorFormasPago) {
-  console.error(
-    "Error cargando formas de pago:",
-    errorFormasPago.message
-  );
-}
-
-    const formasPagoFamiliaAny = (formasPagoFamilia || []) as any[];
-
-    const numsPagadoresSocios = [
-      ...new Set(
-        formasPagoFamiliaAny
-          .map((fp) => Number(fp.NUMCENS_Pagador))
-          .filter((num) => num > 0)
-      ),
-    ];
-    
-    const { data: sociosPagadores } =
-      numsPagadoresSocios.length > 0
-        ? await supabase
-            .from("SOCIOS")
-            .select("NUMCENS, Nombre, Apellidos")
-            .in("NUMCENS", numsPagadoresSocios)
-        : { data: [] };
-    
-    const sociosPagadoresAny = (sociosPagadores || []) as any[];
-  
-  const { data: cuotasFamilia } =
-    numsFamilia.length > 0
-      ? await supabase
-      .from("VISTA_CUOTAS_RESUMEN")
-          .select("*")
-          .in("NUMCENS", numsFamilia)
-          .order("Ejercicio", { ascending: false })
-      : { data: [] };
-
-      const cuotasFamiliaAny = (cuotasFamilia || []) as any[];
-
-  // Editar y resumir siempre el ejercicio activo, nunca el último ejercicio histórico.
   const ejercicioActual = ejercicioActivo;
-
-  const { data: tiposCuotaData } = ejercicioActivo !== null
-    ? await supabase.from("TIPOS_CUOTA")
-        .select("IDCuota, Descripcion, Importe")
-        .eq("Ejercicio", ejercicioActivo)
-        .order("Descripcion", { ascending: true })
-    : { data: [] };
-  const tiposCuota = ((tiposCuotaData || []) as any[]).map((t) => ({
-    IDCuota: String(t.IDCuota),
-    Descripcion: t.Descripcion,
-    Importe: t.Importe,
+  const { data: cuotasActuales, error: errorCuotas } = await consultarResumenV2(supabase, Number(ejercicioActual), { familia: Number(id) });
+  const formasPagoFamiliaAny = cuotasActuales.map(c => ({...c, Activo:true}));
+  // Solo enviar a los controles los datos necesarios, sin IBAN.
+  const miembrosControl = miembrosAny.map(s=>({NUMCENS:Number(s.NUMCENS),Nombre:s.Nombre,Apellidos:s.Apellidos,Estado:s.Estado}));
+  const cuotasControl = cuotasActuales.map(c=>({
+    IDCuotaV2:Number(c.IDCuotaV2),NUMCENS:Number(c.NUMCENS),IDCuota:c.IDCuota,Importe:Number(c.Importe),
+    Metodo:c.Metodo,NumeroPlazos:c.NumeroPlazos,NUMCENS_Pagador:c.NUMCENS_Pagador,
+    IDPagadorExterno:c.IDPagadorExterno,PagadoresExtra:(c.PagadoresExtra||[]).map(()=>true),PagadorNombre:c.PagadorNombre,
+    Descripcion:c.Descripcion
   }));
-  const { data: todosLosSocios, error: errorPagadores } = await supabase
-  .from("SOCIOS")
-  .select("NUMCENS, Nombre, Apellidos, Estado")
-  .order("Apellidos", { ascending: true })
-  .range(0, 9999);
-
-if (errorPagadores) {
-  console.error("Error cargando pagadores:", errorPagadores.message);
-}
-
-const pagadoresElegibles = ((todosLosSocios || []) as any[]).map((s) => ({
-  NUMCENS: Number(s.NUMCENS),
-  Nombre: String(s.Nombre || ""),
-  Apellidos: String(s.Apellidos || ""),
-}));
-
-  const cuotasActuales =
-    cuotasFamiliaAny?.filter(
-      (c) => Number(c.Ejercicio) === Number(ejercicioActual)
-    ) || [];
-
-    const idsCuotasActuales =
-  cuotasActuales.map((c) => c.IDCuotaSocio) || [];
-
-const { data: plazosFamilia } =
-  idsCuotasActuales.length > 0
-    ? await supabase
-        .from("CUOTAS_PLAZOS")
-        .select("*")
-        .in("IDCuotaSocio", idsCuotasActuales)
-    : { data: [] };
-
-    const plazosFamiliaAny = (plazosFamilia ?? []) as any[];
+  const contextoControl = {ejercicio:Number(ejercicioActual),idFamilia:Number(id),
+    titular:familiaAny?.Titular_NUMCENS==null?null:Number(familiaAny.Titular_NUMCENS),miembros:miembrosControl,cuotas:cuotasControl};
 
   function cuotaSocio(numcens: number) {
     return cuotasActuales.find(
@@ -191,21 +93,7 @@ const { data: plazosFamilia } =
     0
   );
 
-  const idsCuotasFamilia = cuotasActuales.map((c) => c.IDCuotaSocio);
-
-const { data: resumenCuotasFamilia } =
-  idsCuotasFamilia.length > 0
-    ? await (supabase as any)
-        .from("VISTA_CUOTAS_RESUMEN")
-        .select("*")
-        .in("IDCuotaSocio", idsCuotasFamilia)
-    : { data: [] };
-
-const resumenCuotasFamiliaAny = (resumenCuotasFamilia as any[]) || [];
-
-const resumenCuotasActivos = resumenCuotasFamiliaAny.filter((cuota) =>
-  numcensActivos.has(Number(cuota.NUMCENS))
-);
+const resumenCuotasActivos = cuotasActualesActivos;
 
 const totalPagado = resumenCuotasActivos.reduce(
   (total, cuota) => total + Number(cuota.TotalPagado || 0),
@@ -216,6 +104,10 @@ const totalPendiente = resumenCuotasActivos.reduce(
   (total, cuota) => total + Number(cuota.Pendiente || 0),
   0
 );
+
+  if (errorCuotas && familia) {
+    return <main className="p-8"><Link href="/familias">← Volver a familias</Link><p role="alert" className="mt-4 text-red-900">No se han podido consultar las cuotas V2: {errorCuotas.message}</p></main>;
+  }
 
   if (error || !familia) {
     return (
@@ -305,12 +197,7 @@ const totalPendiente = resumenCuotasActivos.reduce(
         </div>
       </div>
 
-      <Link
-        href={`/familias/${familiaAny.ID_Familia}/editar`}
-        className="shrink-0 border border-zinc-300 bg-white px-3 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-50"
-      >
-        Editar familia
-      </Link>
+      <Link href={"/familias/"+id+"/editar"} className="border border-zinc-300 bg-white px-3 py-2 text-sm font-medium hover:bg-zinc-50">Editar familia</Link>
 
     </div>
   </div>
@@ -329,8 +216,7 @@ const totalPendiente = resumenCuotasActivos.reduce(
             </div>
 
             <div className="flex items-start gap-2">
-  <TrasladarFamiliaButton idFamiliaOrigen={Number(id)} />
-  <AddMemberForm idFamilia={Number(id)} />
+  <FamiliaV2Acciones {...contextoControl}/>
 </div>
           </div>
 
@@ -360,10 +246,6 @@ const totalPendiente = resumenCuotasActivos.reduce(
     const estaDeBaja = String(socio.Estado || "").trim().toLowerCase() === "baja";
     const estaActivo = String(socio.Estado || "").trim().toLowerCase() === "activo";
 
-    const plazosCuota =
-  plazosFamiliaAny.filter(
-    (p: any) => Number(p.IDCuotaSocio) === Number(cuota?.IDCuotaSocio)
-  );
 
     return (
       <tr
@@ -427,12 +309,11 @@ const totalPendiente = resumenCuotasActivos.reduce(
       return "-";
     }
 
+    if (formaPago.PagadoresExtra?.length) {
+      return formaPago.PagadoresExtra.map((p:any)=>p.Porcentaje+"% "+(p.TitularCuenta||"-")).join(" · ");
+    }
     if (formaPago.IDPagadorExterno) {
-      const externo = formaPago.PAGADORES_EXTERNOS;
-
-      return externo
-        ? `Externo · ${externo.Nombre || ""} ${externo.Apellidos || ""}`.trim()
-        : "Pagador externo";
+      return `Externo · ${formaPago.PagadorNombre || "-"}`;
     }
 
     const numcensPagador = formaPago.NUMCENS_Pagador;
@@ -450,7 +331,7 @@ const totalPendiente = resumenCuotasActivos.reduce(
 </td>
 
         <td className="px-4 py-3 text-right font-medium">
-          {estaDeBaja ? "—" : `${Number(cuota?.Importe || 0).toFixed(2)} €`}
+          {estaDeBaja || !cuota ? "—" : `${Number(cuota.Importe).toFixed(2)} €`}
         </td>
 
         <td
@@ -471,42 +352,12 @@ const totalPendiente = resumenCuotasActivos.reduce(
       : "text-zinc-500"
   }`}
 >
-  {estaDeBaja ? "—" : `${Number(cuota?.Pendiente || 0).toFixed(2)} €`}
+  {estaDeBaja || !cuota ? "—" : `${Number(cuota.Pendiente).toFixed(2)} €`}
 </td>
 
         <td className="px-4 py-3 text-right">
-          <div className="flex flex-wrap justify-end gap-2">
-            <EditarConfiguracionSocio
-              numcens={Number(socio.NUMCENS)}
-              ejercicio={ejercicioActual}
-              idCuota={cuota?.IDCuota != null ? String(cuota.IDCuota) : null}
-              metodo={formasPagoFamiliaAny.find((fp) => Number(fp.NUMCENS) === Number(socio.NUMCENS))?.Metodo ?? null}
-              numeroPlazos={formasPagoFamiliaAny.find((fp) => Number(fp.NUMCENS) === Number(socio.NUMCENS))?.NumeroPlazos ?? null}
-              pagador={formasPagoFamiliaAny.find((fp) => Number(fp.NUMCENS) === Number(socio.NUMCENS))?.NUMCENS_Pagador ?? null}
-              tiposCuota={tiposCuota}
-              pagadores={pagadoresElegibles}
-              puedeEditar={Boolean(
-                ejercicioActual !== null && cuota?.IDCuota != null &&
-                tiposCuota.length > 0 &&
-                formasPagoFamiliaAny.some((fp) => Number(fp.NUMCENS) === Number(socio.NUMCENS) && fp.Activo === true) &&
-                String(socio.Estado || "").toLowerCase() === "activo"
-              )}
-            />
-          {String(socio.NUMCENS) === String(familiaAny?.Titular_NUMCENS) ? (
-            <span className="bg-green-100 px-3 py-1 text-xs font-semibold text-green-700">
-              Titular
-            </span>
-          ) : (
-            <div className="flex justify-end gap-2">
-              <MakeTitularButton
-                idFamilia={Number(id)}
-                numcens={String(socio.NUMCENS)}
-              />
-
-              <RemoveMemberButton numcens={String(socio.NUMCENS)} />
-            </div>
-          )}
-          </div>
+          <MiembroV2Acciones {...contextoControl} socio={{NUMCENS:Number(socio.NUMCENS),Nombre:socio.Nombre,Apellidos:socio.Apellidos,Estado:socio.Estado}}
+            cuota={cuotasControl.find(c=>c.NUMCENS===Number(socio.NUMCENS))||null}/>
         </td>
       </tr>
     );

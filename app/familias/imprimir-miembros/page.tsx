@@ -1,8 +1,10 @@
-import { supabase } from "@/lib/supabaseClient";
+import { crearClienteServidorV2 } from "@/lib/supabaseServerV2";
+import { consultarResumenV2 } from "@/lib/contabilidadV2";
 import ExportarFamiliasMiembrosExcelButton from "@/app/components/ExportarFamiliasMiembrosExcelButton";
 import PrintButton from "@/app/components/PrintButton";
 
 export default async function ImprimirFamiliasMiembrosPage() {
+  const supabase = await crearClienteServidorV2();
   const [
     { data: familias, error: errorFamilias },
     { data: socios, error: errorSocios },
@@ -33,12 +35,7 @@ export default async function ImprimirFamiliasMiembrosPage() {
   }
 
   const ejercicioActivo = ejercicioData?.Ejercicio ?? null;
-  const { data: cuotas, error: errorCuotas } = ejercicioActivo == null
-    ? { data: [], error: null }
-    : await (supabase as any)
-        .from("VISTA_CUOTAS_RESUMEN")
-        .select("*")
-        .eq("Ejercicio", ejercicioActivo);
+  const { data: cuotas, error: errorCuotas } = await consultarResumenV2(supabase,Number(ejercicioActivo));
 
   if (errorCuotas) {
     return (
@@ -51,6 +48,15 @@ export default async function ImprimirFamiliasMiembrosPage() {
   const familiasAny = (familias as any[]) || [];
   const sociosAny = (socios as any[]) || [];
   const cuotasPorSocio = new Map<number, number>();
+  const pagoPorSocio = new Map<number, any>();
+  for (const c of cuotas) pagoPorSocio.set(Number(c.NUMCENS), c);
+  function pagadorDe(numcens: number) {
+    const c=pagoPorSocio.get(Number(numcens));
+    if (!c) return "-";
+    if (c.PagadoresExtra?.length) return c.PagadoresExtra.map((p:any)=>p.Porcentaje+"% "+(p.TitularCuenta||"-")).join(" · ");
+    if (c.IDPagadorExterno) return "Externo · "+(c.PagadorNombre||"-");
+    return Number(c.NUMCENS_Pagador ?? c.NUMCENS) === Number(numcens) ? "Mismo socio" : String(c.NUMCENS_Pagador);
+  }
 
   for (const cuota of (cuotas as any[]) || []) {
     const numcens = Number(cuota.NUMCENS);
@@ -74,9 +80,7 @@ export default async function ImprimirFamiliasMiembrosPage() {
       Loteria: miembro.ConLoteria ? "Sí" : "No",
       "Cuota individual (€)": cuotasPorSocio.get(Number(miembro.NUMCENS)) ?? "-",
       Pagador:
-        Number(miembro.NUMCENS) === Number(familia.Titular_NUMCENS)
-          ? "Titular"
-          : familia.Titular_NUMCENS || "-",
+        pagadorDe(miembro.NUMCENS),
     }));
   });
 
@@ -154,9 +158,7 @@ export default async function ImprimirFamiliasMiembrosPage() {
                 </td>
 
                 <td className="border px-3 py-2">
-                  {Number(miembro.NUMCENS) === Number(familia.Titular_NUMCENS)
-                    ? "Titular"
-                    : familia.Titular_NUMCENS || "-"}
+                  {pagadorDe(miembro.NUMCENS)}
                 </td>
               </tr>
             ));

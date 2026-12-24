@@ -2,10 +2,14 @@
 
 import { useEffect, useState } from "react";
 import Sidebar from "@/app/components/Sidebar";
-import { supabase } from "@/lib/supabaseClient";
+import { createBrowserClient } from "@supabase/ssr";
+import { EditarCuentaPagadorV2 } from "@/app/components/EdicionPagoV2";
+import Link from "next/link";
+const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!,process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!);
 
 export default function PagadoresPage() {
   const [pagadores, setPagadores] = useState<any[]>([]);
+  const [ejercicio, setEjercicio] = useState(0);
   const [form, setForm] = useState({
     Nombre: "",
     Apellidos: "",
@@ -25,6 +29,7 @@ export default function PagadoresPage() {
 
   useEffect(() => {
     cargarPagadores();
+    void supabase.from("EJERCICIOS").select("Ejercicio").eq("Activo",true).maybeSingle().then(({data})=>setEjercicio(Number(data?.Ejercicio||0)));
   }, []);
 
   async function crearPagador(e: React.FormEvent) {
@@ -63,6 +68,7 @@ export default function PagadoresPage() {
         <div className="mx-auto max-w-6xl">
           <section className="mb-8 border border-zinc-200 bg-white shadow-sm">
             <div className="border-l-4 border-red-900 px-6 py-5">
+              <Link href="/listados" className="text-sm text-red-900 underline">Volver a listados</Link>
               <h1 className="text-2xl font-bold text-zinc-900">
                 Pagadores externos
               </h1>
@@ -142,6 +148,7 @@ export default function PagadoresPage() {
                   <th className="px-4 py-3">Nombre</th>
                   <th className="px-4 py-3">NIF</th>
                   <th className="px-4 py-3">IBAN</th>
+                  <th className="px-4 py-3 print:hidden">Acciones</th>
                 </tr>
               </thead>
 
@@ -153,6 +160,7 @@ export default function PagadoresPage() {
                     </td>
                     <td className="px-4 py-3">{p.NIF || "-"}</td>
                     <td className="px-4 py-3">{p.IBAN || "-"}</td>
+                    <td className="px-4 py-3 print:hidden"><EditarCuentaPagadorV2 ejercicio={ejercicio} externo={Number(p.IDPagadorExterno)} disabled={!ejercicio} onGuardado={()=>void cargarPagadores()}/></td>
                   </tr>
                 ))}
               </tbody>

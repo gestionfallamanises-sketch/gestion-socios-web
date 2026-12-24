@@ -4,7 +4,8 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import Sidebar from "../../../components/Sidebar";
-import { supabase } from "../../../../lib/supabaseClient";
+import { createBrowserClient } from "@supabase/ssr";
+const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!,process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!);
 
 export default function EditarFamiliaPage() {
   const params = useParams();
@@ -37,57 +38,21 @@ export default function EditarFamiliaPage() {
     e: React.FormEvent
   ) {
     e.preventDefault();
-  
+    if (guardando || !nombre.trim()) return;
     setGuardando(true);
-  
-    const { data: ejercicioData, error: errorEjercicio } =
-      await (supabase as any)
-        .from("EJERCICIOS")
-        .select("Ejercicio")
-        .eq("Activo", true)
-        .maybeSingle();
-  
-    if (errorEjercicio) {
-      alert(errorEjercicio.message);
-      setGuardando(false);
-      return;
-    }
-  
-    const ejercicioActivo = Number(ejercicioData?.Ejercicio || 0);
-  
-    if (!ejercicioActivo) {
-      alert("No se ha encontrado un ejercicio activo.");
-      setGuardando(false);
-      return;
-    }
-  
-    const { error: errorFamilia } = await (supabase as any)
-      .from("FAMILIAS")
-      .update({
-        Nombre_Familia: nombre,
-      })
-      .eq("ID_Familia", Number(id));
-  
-    if (errorFamilia) {
-      alert(errorFamilia.message);
-      setGuardando(false);
-      return;
-    }
-  
-    const { error: errorCuotas } = await (supabase as any).rpc(
-      "generar_actualizar_cuotas_completo",
-      {
-        p_ejercicio: ejercicioActivo,
-      }
-    );
-  
-    if (errorCuotas) {
-      alert(errorCuotas.message);
-      setGuardando(false);
-      return;
-    }
-  
-    router.push(`/familias/${id}`);
+    try {
+      const {data:ejercicio,error:e} = await supabase.from("EJERCICIOS").select("Ejercicio").eq("Activo",true).single();
+      if(e)throw e;
+      const {error} = await (supabase as any).rpc("contabilidad_v2_renombrar_familia",{
+        p_ejercicio:Number(ejercicio.Ejercicio),p_familia:Number(id),
+        p_nombre_anterior:familia.Nombre_Familia??null,p_nombre:nombre
+      });
+      if(error)throw error;
+      router.push("/familias/"+id);
+      router.refresh();
+    } catch (e:any) {
+      alert(e?.message||"No se pudo guardar la familia.");
+    } finally {setGuardando(false);}
   }
 
   if (!familia) {
