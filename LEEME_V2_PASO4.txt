@@ -1,0 +1,17 @@
+CONTABILIDAD V2 — PASO 4: EDITAR SOCIOS Y PAGADORES
+Instalar después de los pasos 1, 2 y 3.
+1. Ejecuta contabilidad_v2_edicion_pagadores.sql en el editor SQL de Supabase.
+2. En la terminal de la raíz del proyecto:
+   unzip -o ~/Downloads/contabilidad_v2_paso4_edicion.zip -d .
+3. Refresca el navegador en localhost (o ejecuta npm run dev si está parado).
+4. Prueba abrir y cancelar los editores de un socio y los botones de Listados > Pagadores y Pagador / Socios.
+   No cambies datos reales solo para probar. Si necesitas modificar una configuración real, comprueba el historial y los saldos antes y después.
+5. Ejecuta comprobar_edicion_pagadores_v2.sql. El conteo y el total de cuotas deben mantenerse si no has cambiado ninguna tarifa o registrado un alta/baja. Los movimientos se mantienen si no has cobrado nada.
+
+La ficha mantiene la edición personal y configuración general. Los datos económicos se modifican por un único editor V2. La antigua ruta de edición redirige a la ficha.
+Las cuentas bancarias y el catálogo de pagadores son compartidos; las modificaciones no reescriben los recibos históricos. El formato del IBAN se valida, no su titularidad ni existencia bancaria.
+Los cambios de pagador, forma de pago o reparto se bloquean cuando la cuota tiene recibos pendientes. Se pueden retirar del borrador y volver a incluir después; no manipules una remesa enviada.
+En Listados se puede modificar la forma de pago de varios socios del mismo pagador a la vez. Se conserva el saldo y la tarifa de cada uno. Los pagadores especiales se editan por socio.
+FORMAS_PAGO_SOCIOS se mantiene como copia de compatibilidad; no se modifica CUOTAS_SOCIOS, CUOTAS_PLAZOS ni las tablas de cobros/remesas antiguas.
+Este paquete todavía no elimina ninguna tabla. Pendiente comprobar dependencias finales del código y de la base de datos. No subir hasta probar en local.
+Revisión de código estática; no se ha ejecutado en tu Supabase ni compilado tu proyecto completo.

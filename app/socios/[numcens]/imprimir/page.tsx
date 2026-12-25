@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { createBrowserClient } from "@supabase/ssr";
 import { consultarResumenV2 } from "@/lib/contabilidadV2";
+import { ocultarIban } from "@/lib/presentacionV2";
 import { etiquetaCategoriaCargo } from "@/lib/cargos";
 
 const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!);
@@ -58,7 +59,7 @@ const numcensPagador = pago?.NUMCENS_Pagador
 
 setTextoPagador(!pago ? "-" : pago.PagadoresExtra?.length ? pago.PagadoresExtra.map((p:any)=>p.Porcentaje+"% "+(p.TitularCuenta||"-")).join(" · ") : pago.IDPagadorExterno ? "Externo · "+(pago.PagadorNombre||"-")
   : numcensPagador===numcens ? "Mismo socio" : numcensPagador+" · "+(pago.PagadorNombre||"-"));
-setDatosBanco(pago ? {IBAN:pago.PagadoresExtra?.length ? "Varias cuentas: "+pago.PagadoresExtra.map((p:any)=>p.IBAN||"-").join(" · ") : pago.IBANPagador} : null);
+setDatosBanco(pago ? {IBAN:pago.PagadoresExtra?.length ? "Varias cuentas: "+pago.PagadoresExtra.map((p:any)=>ocultarIban(p.IBAN)||"-").join(" · ") : ocultarIban(pago.IBANPagador)} : null);
 
 if (data?.ID_Familia) {
   const { data: familiaData } = await (supabase as any)

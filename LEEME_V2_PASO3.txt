@@ -1,0 +1,40 @@
+PASO 3. ALTAS, BAJAS Y REACTIVACIONES V2
+========================================
+1. Ejecuta contabilidad_v2_altas_bajas.sql en Supabase SQL Editor (requiere pasos 1 y 2).
+   Devuelve 3 funciones con Autenticado=true y Anonimo=false.
+2. Desde la Terminal de gestion-socios-web, descomprime el ZIP en la raíz:
+   unzip -o ~/Downloads/contabilidad_v2_paso3_socios.zip -d .
+3. Refresca localhost con tu sesión habitual (rol general).
+   Prueba abrir Nuevo socio, Dar de baja y Dar de alta y cancelar.
+   No des de alta socios ficticios: localhost usa la misma base de datos real.
+
+Alta nueva: asigna una sola cuota V2 con la tarifa del catálogo, el pagador,
+la familia y el método/plazos seleccionados. No genera cuotas ni plazos antiguos.
+Si el pagador es el propio socio y paga por banco, completa/verifica su IBAN
+antes de preparar el primer recibo. La ficha se abre directamente al terminar.
+
+Baja: mantiene cuota, saldo, gastos, cobros y remesas históricos. Antes de dar
+la baja, debe resolver cualquier recibo pendiente y cambiar de titular si lo es.
+No se incluyen bajas en futuras remesas ordinarias. No se condona deuda.
+
+Reactivación: conserva la cuota del ejercicio si ya existe; si no existe,
+pide elegir tarifa y forma de pago. Si hay una cuota antigua sin migrar, se
+bloquea preventivamente para evitar perder sus pagos o duplicar la deuda.
+La fecha de alta/baja debe pertenecer al ejercicio activo y no ser futura.
+
+HISTORIAL PERSONAL: se conserva el diseño existente, una fila por ejercicio.
+Si existe una fila de ese año, se pide confirmar que actualiza su estado/fecha.
+No se altera el cargo ni la primera alta conocida. No se amplía de momento el
+historial para varios movimientos dentro del mismo ejercicio; eso requiere
+revisar los listados y la regla de antigüedad. No confundir con el historial
+contable, que queda íntegro. La compatibilidad de las formas de pago se mantiene.
+
+comprobar_altas_bajas_v2.sql es solo lectura y permite auditar el socio real.
+Debe haber cero activos sin cuota y cero familias descuadradas. Si solo se
+tramita una baja/reactivación con cuota existente, total de cuotas e importe
+anual y número de movimientos se mantienen; si se crea una cuota nueva,
+aumentan por esa cuota, sin crear cobros ficticios.
+
+NO subir aún a Vercel. No usar la antigua ruta /socios/N/editar ni el editor
+antiguo de pagadores en listados: siguen pendientes de migración. No borrar
+ninguna tabla antigua. No se ha ejecutado este SQL contra tu Supabase.

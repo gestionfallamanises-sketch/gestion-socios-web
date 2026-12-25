@@ -4,11 +4,12 @@ import Link from "next/link";
 import Sidebar from "../../components/Sidebar";
 import { crearClienteServidorV2 } from "@/lib/supabaseServerV2";
 import { consultarResumenV2 } from "@/lib/contabilidadV2";
+import { ocultarIban } from "@/lib/presentacionV2";
 import HistorialSocioModal from "../../components/HistorialSocioModal";
 import ExcelSocioButton from "../../components/ExcelSocioButton";
 import LoteriaSocioDesplegable from "../../components/LoteriaSocioDesplegable";
 import MonederoSocioDesplegable from "../../components/MonederoSocioDesplegable";
-import { FichaSocioV2Provider, ResumenFichaEconomicaV2, ImporteFamiliaV2, EstadoFamiliaV2, DatosPagoFichaV2, ActualizarFichaV2 } from "../../components/FichaSocioV2";
+import { FichaSocioV2Provider, ResumenFichaEconomicaV2, ImporteFamiliaV2, EstadoFamiliaV2, DatosPagoFichaV2, ActualizarFichaV2, TotalesFichaFamiliaV2 } from "../../components/FichaSocioV2";
 
 export default async function SocioPage({
   params,
@@ -72,7 +73,15 @@ export default async function SocioPage({
   socioAny.CategoriaCargo = historialCargo?.CategoriaCargo ?? null;
   const { data: cuotasFamilia, error: errorCuotas } = await consultarResumenV2(supabase, ejercicioActual,
     socioAny.ID_Familia == null ? { numcens: Number(numcens) } : { familia: Number(socioAny.ID_Familia) });
-  const cuotaActual = cuotasFamilia.find(c => Number(c.NUMCENS) === Number(numcens)) ?? null;
+  const cuotaOriginal = cuotasFamilia.find(c => Number(c.NUMCENS) === Number(numcens)) ?? null;
+  // Los datos que se pasan a componentes de lectura y exportación no contienen el IBAN completo.
+  const cuotaActual = cuotaOriginal ? {
+    ...cuotaOriginal,
+    IBANPagador: ocultarIban(cuotaOriginal.IBANPagador),
+    PagadoresExtra: Array.isArray(cuotaOriginal.PagadoresExtra)
+      ? cuotaOriginal.PagadoresExtra.map((p:any) => ({...p, IBAN: ocultarIban(p.IBAN)}))
+      : [],
+  } : null;
   const resumenCuotaActualAny = cuotaActual;
 
 const { data: monedero } = await supabase
@@ -84,14 +93,20 @@ const { data: monedero } = await supabase
 const monederoAny = monedero as any;
 
 
-  const { data: datosBanco } = await supabase
-    .from("DATOS_BANCARIOS")
-    .select("*")
-    .eq("NUMCENS", (socio as any).NUMCENS)
-    .or("Activo.eq.true,Activo.is.null")
-    .maybeSingle();
-
-    const datosBancoAny = datosBanco as any;
+  // Leer la cuenta propia con la misma RPC autenticada que usa Editar cuenta.
+  // El pagador asignado (que puede ser otro socio) no sustituye la cuenta propia.
+  const { data: datosCuenta, error: errorBanco } =
+    Number.isSafeInteger(ejercicioActual) && ejercicioActual > 0
+      ? await supabase.rpc("contabilidad_v2_datos_cuenta_pagador", {
+          p_ejercicio: ejercicioActual,
+          p_pagador: Number(numcens),
+          p_externo: null,
+        })
+      : { data: null, error: { message: "No hay un ejercicio activo válido." } };
+  const cuenta = datosCuenta as { bancoId: number | string | null; iban: string | null; titular: string | null; nif: string | null } | null;
+  const datosBancoAny = !errorBanco && cuenta?.bancoId != null
+    ? { IBAN: ocultarIban(cuenta.iban), TitularCuenta: cuenta.titular, NIF_TitularCuenta: cuenta.nif }
+    : null;
 
   const formaPagoAny = cuotaActual;
 
@@ -176,9 +191,9 @@ const textoResponsableLoteria = grupoLoteria
     <div className="flex min-h-screen bg-zinc-100">
       <Sidebar />
 
-      <main className="min-w-0 flex-1 p-8">
+      <main className="min-w-0 flex-1 p-4 lg:p-5">
         <div className="mx-auto max-w-7xl">
-        <div className="mb-6 flex items-center justify-between gap-4">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
   <Link
     href={fromFamilia ? `/familias/${fromFamilia}` : "/"}
     className="text-sm font-medium text-red-900 hover:text-red-950"
@@ -187,9 +202,6 @@ const textoResponsableLoteria = grupoLoteria
   </Link>
 
   <div className="flex flex-wrap items-center gap-2 print:hidden">
-  <Link href={"/socios/" + numcens + "/cuotas"} className="bg-red-900 px-4 py-2 text-sm font-medium text-white hover:bg-red-950">
-    Imprimir / Excel V2
-  </Link>
   <details className="relative">
     <summary className="cursor-pointer border border-zinc-300 bg-white px-3 py-2 text-xs">Imprimir / Excel ficha completa</summary>
     <div className="absolute right-0 z-30 mt-1 flex flex-col gap-2 whitespace-nowrap border border-zinc-200 bg-white p-2 shadow">
@@ -200,15 +212,15 @@ const textoResponsableLoteria = grupoLoteria
   </div>
 </div>
 
-          <section className="mb-3 border border-zinc-200 bg-white shadow-sm">
-  <div className="border-l-4 border-red-900 px-6 py-5">
+          <section className="mb-2 border border-zinc-200 bg-white shadow-sm">
+  <div className="border-l-4 border-red-900 px-4 py-3">
     <div className="flex flex-wrap items-center justify-between gap-4">
       <div>
-        <h1 className="text-2xl font-bold text-zinc-900">
+        <h1 className="text-xl font-bold text-zinc-900">
           {socioAny.Apellidos}, {socioAny.Nombre}
         </h1>
 
-        <p className="mt-2 text-sm text-zinc-600">
+        <p className="mt-1 text-sm text-zinc-600">
   NUMCENS {socioAny.NUMCENS}
   {" · "}
   {socioAny.CARREG || "Sin cargo"}
@@ -250,17 +262,59 @@ const textoResponsableLoteria = grupoLoteria
 </section>
 
 <EdicionFichaSocio seccion="personal" numcens={Number(numcens)} estado={String(socioAny.Estado || "")}
- socio={socioAny} banco={datosBancoAny} formaPago={formaPagoAny} />
+ socio={socioAny} banco={null} formaPago={formaPagoAny} />
 <EdicionFichaSocio seccion="configuracion" numcens={Number(numcens)} estado={String(socioAny.Estado || "")}
- socio={socioAny} banco={datosBancoAny} formaPago={formaPagoAny}
+ socio={socioAny} banco={null} formaPago={formaPagoAny}
  historialCargo={historialCargo} errorCargo={errorCargo?.message || (!historialCargo?"No hay historial de cargo para el ejercicio activo.":null)}
  loteria={{falla:Number(grupoLoteria?.PapeletasFalla || 0), virgen:Number(grupoLoteria?.PapeletasVirgen || 0), navidad:Number(grupoLoteria?.PapeletasNavidad || 0), nino:Number(grupoLoteria?.PapeletasNino || 0), responsable:textoResponsableLoteria}} />
 {errorCuotas && <p role="alert" className="mb-2 border border-red-200 bg-red-50 p-3 text-sm text-red-900">No se han podido consultar las cuotas V2: {errorCuotas.message}</p>}
 <DatosPagoFichaV2 seccion="pago" numcens={Number(numcens)} estado={String(socioAny.Estado || "")}
- socio={socioAny} banco={datosBancoAny} formaPago={formaPagoAny} cuota={cuotaActual as any} textoPagador={textoPagador} pagadoresExtra={pagadoresExtraAny}/>
+ socio={socioAny} ejercicioActivo={ejercicioActual} banco={datosBancoAny} errorBanco={errorBanco?.message ?? null} formaPago={formaPagoAny} cuota={cuotaActual as any} textoPagador={textoPagador} pagadoresExtra={pagadoresExtraAny}/>
 
-<section className="mb-3 border border-zinc-200 bg-white">
-          <div className="flex items-center justify-between bg-zinc-100 px-4 py-3">
+          <section
+  className={`mb-2 border border-zinc-200 bg-white ${
+    socioAny.Estado?.toLowerCase() === "baja" ? "opacity-60 grayscale" : ""
+  }`}
+>
+  <div className="flex flex-wrap items-center justify-between gap-2 bg-zinc-100 px-3 py-1.5">
+    <div>
+  <h2 className="text-sm font-semibold uppercase tracking-wide text-zinc-700">
+    Gestión económica
+  </h2>
+
+  <p className="text-xs text-zinc-500">
+    Cuotas y pagos del socio · V2 · {ejercicioActual || "—"}
+  </p>
+</div>
+
+<div className="ml-auto flex flex-wrap items-center justify-end gap-2 print:hidden">
+    <MonederoSocioDesplegable
+  numcens={Number(socioAny.NUMCENS)}
+  nombre={socioAny.Nombre || ""}
+  apellidos={socioAny.Apellidos || ""}
+  monederoId={monederoAny?.IDMonedero ?? null}
+  tokenQR={monederoAny?.TokenQR ?? null}
+  tieneMonedero={Boolean(monederoAny)}
+  saldo={Number(monederoAny?.Saldo || 0)}
+  activo={Boolean(monederoAny?.Activo)}
+  flotante
+/>
+  <ActualizarFichaV2/>
+  <Link
+    href={"/socios/" + socioAny.NUMCENS + "/cuotas"}
+    className="bg-red-900 px-4 py-2 text-sm font-medium text-white hover:bg-red-950"
+  >
+    Ver cuotas y pagos
+  </Link>
+</div>
+  </div>
+
+  <ResumenFichaEconomicaV2/>
+
+</section>
+
+<section className="mb-2 border border-zinc-200 bg-white">
+          <div className="flex items-center justify-between bg-zinc-100 px-3 py-1.5">
   <div>
     <h2 className="text-sm font-semibold uppercase tracking-wide text-zinc-700">
       Familia
@@ -281,17 +335,17 @@ const textoResponsableLoteria = grupoLoteria
 )}
 </div>
 
-<div className="overflow-hidden border-t border-zinc-200">
+<div className="overflow-x-auto border-t border-zinc-200">
               {familia ? (
-                <table className="w-full text-sm">
+                <table className="w-full min-w-[640px] text-sm">
                   <thead className="bg-zinc-50 text-left text-xs uppercase text-zinc-600">
                     <tr>
-                      <th className="px-4 py-3">Socio</th>
-                      <th className="px-4 py-3">Comisión</th>
-                      <th className="px-4 py-3">Lotería</th>
-                      <th className="px-4 py-3">Tipo cuota</th>
-                      <th className="px-4 py-3 text-right">Importe</th>
-                      <th className="px-4 py-3">Estado</th>
+                      <th className="px-3 py-1.5">Socio</th>
+                      <th className="px-3 py-1.5">Comisión</th>
+                      <th className="px-3 py-1.5">Lotería</th>
+                      <th className="px-3 py-1.5">Tipo cuota</th>
+                      <th className="px-3 py-1.5 text-right">Importe</th>
+                      <th className="px-3 py-1.5">Estado</th>
                     </tr>
                   </thead>
 
@@ -310,7 +364,7 @@ const textoResponsableLoteria = grupoLoteria
       : "bg-white")
   }
 >
-                          <td className="px-4 py-3">
+                          <td className="px-3 py-1.5">
                             <div className="flex items-center gap-2">
                               <span
                                 className={`h-2.5 w-2.5 shrink-0 rounded-full ${miembroActivo ? "bg-green-600" : "bg-red-500"}`}
@@ -330,11 +384,11 @@ const textoResponsableLoteria = grupoLoteria
                             </p>
                           </td>
 
-                          <td className="px-4 py-3">
+                          <td className="px-3 py-1.5">
                             {miembro.Comision || "-"}
                           </td>
 
-                          <td className="px-4 py-3">
+                          <td className="px-3 py-1.5">
   {miembro.ConLoteria === true ||
   miembro.ConLoteria === "true" ||
   miembro.ConLoteria === "Sí" ||
@@ -344,7 +398,7 @@ const textoResponsableLoteria = grupoLoteria
     : "No"}
 </td>
 
-<td className="px-4 py-3">
+<td className="px-3 py-1.5">
   {
     cuota?.Descripcion ||
     cuota?.TipoCuota ||
@@ -353,11 +407,11 @@ const textoResponsableLoteria = grupoLoteria
   }
 </td>
 
-                          <td className="px-4 py-3 text-right">
+                          <td className="px-3 py-1.5 text-right">
                             <ImporteFamiliaV2 numcens={Number(miembro.NUMCENS)} activo={miembroActivo}/>
                           </td>
 
-                          <td className="px-4 py-3">
+                          <td className="px-3 py-1.5">
                             <EstadoFamiliaV2 numcens={Number(miembro.NUMCENS)} activo={miembroActivo}/>
                           </td>
                         </tr>
@@ -371,52 +425,13 @@ const textoResponsableLoteria = grupoLoteria
                 </div>
               )}
             </div>
+            {familia && <div className="border-t border-zinc-200 bg-zinc-50">
+              <TotalesFichaFamiliaV2 idFamilia={Number(familiaAny.ID_Familia)} ejercicio={ejercicioActual}/>
+            </div>}
           </section>
 
-          <section
-  className={`mb-10 border border-zinc-200 bg-white ${
-    socioAny.Estado?.toLowerCase() === "baja" ? "opacity-60 grayscale" : ""
-  }`}
->
-  <div className="flex items-center justify-between bg-zinc-100 px-4 py-3">
-    <div>
-  <h2 className="text-sm font-semibold uppercase tracking-wide text-zinc-700">
-    Gestión económica
-  </h2>
-
-  <p className="text-xs text-zinc-500">
-    Cuotas, pagos y estado económico · V2 · 2027
-  </p>
-</div>
-
-<div className="flex flex-wrap items-center gap-2 print:hidden">
-  <ActualizarFichaV2/>
-  <Link
-    href={"/socios/" + socioAny.NUMCENS + "/cuotas"}
-    className="bg-red-900 px-4 py-2 text-sm font-medium text-white hover:bg-red-950"
-  >
-    Ver cuotas y pagos
-  </Link>
-</div>
-  </div>
-
-  <ResumenFichaEconomicaV2/>
-  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 border-t border-zinc-200">
-    <MonederoSocioDesplegable
-  numcens={Number(socioAny.NUMCENS)}
-  nombre={socioAny.Nombre || ""}
-  apellidos={socioAny.Apellidos || ""}
-  monederoId={monederoAny?.IDMonedero ?? null}
-  tokenQR={monederoAny?.TokenQR ?? null}
-  tieneMonedero={Boolean(monederoAny)}
-  saldo={Number(monederoAny?.Saldo || 0)}
-  activo={Boolean(monederoAny?.Activo)}
-/>
-  </div>
-</section>
-
-<section className="mb-3 border border-zinc-200 bg-white">
-  <div className="flex items-center justify-between bg-zinc-100 px-4 py-3">
+<section className="mb-2 border border-zinc-200 bg-white">
+  <div className="flex items-center justify-between bg-zinc-100 px-3 py-1.5">
     <div>
       <h2 className="text-sm font-semibold uppercase tracking-wide text-zinc-700">
         Historial
@@ -437,19 +452,19 @@ const textoResponsableLoteria = grupoLoteria
 
   <div className="grid grid-cols-2 text-sm lg:grid-cols-4">
   <div>
-  <div className="bg-zinc-100 px-4 py-2 text-xs font-medium uppercase text-zinc-600">
+  <div className="bg-zinc-50 px-3 pt-1.5 pb-0 text-xs font-medium uppercase text-zinc-600">
     Antigüedad actual
   </div>
-  <div className="bg-white px-4 py-3">
+  <div className="bg-white px-3 py-1.5">
     {socioAny.Antiguedad_Calculada || "-"}
   </div>
 </div>
 
 <div>
-  <div className="bg-zinc-100 px-4 py-2 text-xs font-medium uppercase text-zinc-600">
+  <div className="bg-zinc-50 px-3 pt-1.5 pb-0 text-xs font-medium uppercase text-zinc-600">
     Primer ejercicio
   </div>
-  <div className="bg-white px-4 py-3">
+  <div className="bg-white px-3 py-1.5">
     {socioAny.FechaPrimerAlta
       ? new Date(socioAny.FechaPrimerAlta).getFullYear() + 1
       : "-"}
@@ -457,10 +472,10 @@ const textoResponsableLoteria = grupoLoteria
 </div>
 
 <div>
-  <div className="bg-zinc-100 px-4 py-2 text-xs font-medium uppercase text-zinc-600">
+  <div className="bg-zinc-50 px-3 pt-1.5 pb-0 text-xs font-medium uppercase text-zinc-600">
     Estado actual
   </div>
-      <div className="bg-white px-4 py-3">{socioAny.Estado || "-"}</div>
+      <div className="bg-white px-3 py-1.5">{socioAny.Estado || "-"}</div>
     </div>
   </div>
 </section>
@@ -484,11 +499,11 @@ function Campo({ label, value }: { label: string; value: any }) {
 function Bloque({ label, value }: { label: string; value: any }) {
   return (
     <div className="border-r border-b border-zinc-200">
-      <div className="bg-zinc-100 px-4 py-2 text-xs font-medium uppercase text-zinc-600">
+      <div className="bg-zinc-50 px-3 pt-1.5 pb-0 text-xs font-medium uppercase text-zinc-600">
         {label}
       </div>
 
-      <div className="bg-white px-4 py-3 text-sm">
+      <div className="bg-white px-3 py-1.5 text-sm">
         {value || "-"}
       </div>
     </div>

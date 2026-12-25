@@ -1,0 +1,31 @@
+GESTIÓN SOCIOS — ADAPTACIÓN PARA MÓVIL Y TABLETA
+
+Archivos modificados:
+  app/components/Sidebar.tsx
+  app/globals.css
+
+Instalación (Terminal, desde la raíz de gestion-socios-web):
+  unzip -o ~/Downloads/gestion_socios_responsive.zip -d .
+  npm run build
+  npm run dev
+
+No hace falta ejecutar SQL. No se modifican las tablas, las funciones,
+los importes, las remesas, los permisos, ni las consultas de la aplicación.
+Se conserva el menú y diseño habitual en escritorio (desde 1024 px).
+Los estilos nuevos de adaptación solo se aplican en pantalla.
+
+Pruebas recomendadas:
+  - Socios: abrir el menú, entrar en un socio y editar datos.
+  - Familia: deslizar la tabla de miembros hasta la columna Acciones.
+  - Contabilidad: abrir las pestañas, los filtros y editar una remesa
+    en borrador sin guardar si solo se está comprobando la interfaz.
+  - Loterías: revisar Control de premios y las ventanas de entregas.
+  - Monedero: abrir la ventana flotante y comprobar que cabe.
+  - Configuración: abrir la edición de una tarifa.
+  - Volver a escritorio y comprobar que los diseños siguen iguales.
+  - Confirmar que no hay desplazamiento horizontal de toda la pantalla.
+    Las tablas anchas sí tienen desplazamiento horizontal propio.
+
+No publicar hasta probarlo. Los estilos son una adaptación común a la
+estructura actual de las pantallas; pueden requerir pequeños ajustes en
+alguna página especialmente ancha.

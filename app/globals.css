@@ -86,3 +86,274 @@ body {
     font-size: 12px;
   }
 }
+
+/* Gestión Socios: adaptación común a móvil y tableta.
+   No afecta al diseño de escritorio ni a la impresión. */
+.gs-menu-toggle {
+  display: none;
+}
+
+@media screen and (max-width: 1023px) {
+  /* Algunas páginas envuelven el Sidebar en un div para la impresión. */
+  .flex:has(> .gs-sidebar, > div > .gs-sidebar) {
+    flex-direction: column;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .flex:has(> div > .gs-sidebar) > div:has(> .gs-sidebar) {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .gs-sidebar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+    padding: 0;
+  }
+
+  .gs-sidebar-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 56px;
+    padding: 8px 12px;
+  }
+
+  .gs-sidebar-header h2 {
+    margin: 0;
+    font-size: 1.125rem;
+    line-height: 1.25;
+  }
+
+  .gs-menu-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    flex-shrink: 0;
+    min-height: 40px;
+    padding: 6px 12px;
+    border: 1px solid rgb(255 255 255 / 45%);
+    border-radius: 6px;
+    color: white;
+    background: rgb(0 0 0 / 12%);
+    font-size: 0.875rem;
+  }
+
+  .gs-menu-toggle:focus-visible,
+  .gs-sidebar-links a:focus-visible,
+  .gs-sidebar-links button:focus-visible {
+    outline: 2px solid white;
+    outline-offset: -2px;
+  }
+
+  .gs-sidebar-links {
+    display: none;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    max-height: calc(100vh - 56px);
+    max-height: calc(100dvh - 56px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 8px 12px 12px;
+    background: inherit;
+    box-shadow: 0 8px 16px rgb(0 0 0 / 20%);
+  }
+
+  .gs-sidebar-links[data-open="true"] {
+    display: block;
+  }
+
+  .gs-sidebar-links nav a,
+  .gs-sidebar-links > button {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+  }
+
+  .gs-sidebar-links > button {
+    margin-top: 12px;
+  }
+
+  /* Dejar todo el ancho disponible al contenido, incluso en rutas sin menú. */
+  .flex:has(> .gs-sidebar, > div > .gs-sidebar) > :is(main, div):not(:has(> .gs-sidebar)),
+  body > .min-h-screen:not(:has(> .gs-sidebar, > div > .gs-sidebar)) {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    padding: 12px;
+  }
+
+  main {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  /* Botoneras, cabeceras, búsquedas y filtros que antes exigían una línea. */
+  :where(main, dialog, [role="dialog"], .fixed.inset-0) .flex.items-center.justify-between:not(table *),
+  :where(main, dialog, [role="dialog"], .fixed.inset-0) .flex:not(.flex-col):not(.flex-nowrap):not(table *):has(> :is(button, a, input, select)):not(.gs-sidebar-header) {
+    flex-wrap: wrap;
+  }
+
+  :where(main, dialog, [role="dialog"], .fixed.inset-0) .flex.items-center.justify-between:not(table *) {
+    column-gap: 8px;
+    row-gap: 8px;
+  }
+
+  :where(main, dialog, [role="dialog"], .fixed.inset-0) :is(input, select, textarea) {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  /* Tablas: conservar todas las columnas y permitir el desplazamiento
+     horizontal solo en su contenedor. No tocar los min-width explícitos
+     de las tablas o cuadrículas que ya han sido diseñadas para desplazarse. */
+  :where(main, dialog, [role="dialog"], .fixed.inset-0) :is(div, section, article, form):has(> table, > .grid[class*="min-w-["]),
+  :where(main, dialog, [role="dialog"], .fixed.inset-0) .overflow-x-auto {
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+  }
+
+  :where(main, dialog, [role="dialog"], .fixed.inset-0) table:not([class*="min-w-"]):has(> thead > tr > :nth-child(5)) {
+    min-width: 640px;
+  }
+
+  :where(main, dialog, [role="dialog"], .fixed.inset-0) table:not([class*="min-w-"]):has(> thead > tr > :nth-child(9)) {
+    min-width: 900px;
+  }
+
+  :where(main, dialog, [role="dialog"], .fixed.inset-0) table th {
+    white-space: normal;
+  }
+
+  /* Ventanas y formularios: no dejar controles fuera de la pantalla. */
+  dialog[open] {
+    max-width: calc(100vw - 16px);
+    max-height: calc(100vh - 16px);
+    max-height: calc(100dvh - 16px);
+    overflow: auto;
+  }
+
+  .fixed.inset-0.flex.items-center.justify-center {
+    padding: 8px;
+  }
+
+  .fixed.inset-0.flex.items-center.justify-center > :is(div, section, form) {
+    min-width: 0;
+    max-width: 100%;
+    max-height: calc(100vh - 16px);
+    max-height: calc(100dvh - 16px);
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  /* Administración de loterías: en móvil no depender de arrastrar/redimensionar
+     una ventana pensada para ratón. */
+  .fixed.inset-0 > .fixed.flex.flex-col.overflow-hidden.rounded-lg.bg-white.shadow-xl {
+    top: 8px !important;
+    left: 8px !important;
+    width: calc(100vw - 16px) !important;
+    height: calc(100vh - 16px) !important;
+    height: calc(100dvh - 16px) !important;
+    min-height: 0 !important;
+    transform: none !important;
+    resize: none !important;
+  }
+
+  /* Popovers de lotería y monedero con anchura fija: colocarlos en la
+     pantalla en vez de anclarlos a una celda que puede estar desplazada. */
+  .absolute.right-0.top-full.z-50[class*="min-w-[220px]"],
+  .absolute.right-0.top-full.z-30[class*="w-[760px]"],
+  .absolute.right-0.z-50[class*="w-[720px]"] {
+    position: fixed;
+    top: 64px;
+    left: 8px;
+    right: 8px;
+    z-index: 60;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    max-height: calc(100vh - 80px);
+    max-height: calc(100dvh - 80px);
+    overflow: auto;
+  }
+
+  /* La ventana flotante del monedero también se limita a la altura visible
+     cuando el navegador del móvil muestra sus propias barras. */
+  [role="dialog"].fixed[aria-modal="false"] {
+    max-height: calc(100dvh - 24px) !important;
+  }
+
+  /* Las filas de números de serie de las entregas necesitan mantener sus
+     cinco columnas alineadas: permitir el scroll local en pantallas pequeñas. */
+  :where(main, dialog, [role="dialog"], .fixed.inset-0) div:has(> .grid[class*="grid-cols-[64px_minmax(0,1fr)_minmax(0,1fr)_83px_20px]"]) {
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  :where(main, dialog, [role="dialog"], .fixed.inset-0) .grid[class*="grid-cols-[64px_minmax(0,1fr)_minmax(0,1fr)_83px_20px]"] {
+    min-width: 420px;
+  }
+
+  /* Tarjetas de resumen con muchas columnas. */
+  :where(main, dialog, [role="dialog"], .fixed.inset-0) .grid:is(.grid-cols-5, .grid-cols-6, .grid-cols-7, .grid-cols-8, .grid-cols-9, .grid-cols-10, .grid-cols-12):not([class*="min-w-"]):not(table *) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media screen and (max-width: 639px) {
+  /* Reducir espacios sin eliminar información. */
+  main :is(section, article, header, div, form):is(.p-8, .p-10, .p-6):not(table *) {
+    padding: 12px;
+  }
+
+  main :is(section, article, header, div, form).px-8:not(table *) {
+    padding-inline: 12px;
+  }
+
+  :where(main, dialog, [role="dialog"], .fixed.inset-0) .grid:is(.grid-cols-3, .grid-cols-4, .grid-cols-5, .grid-cols-6, .grid-cols-7, .grid-cols-8, .grid-cols-9, .grid-cols-10, .grid-cols-12):not([class*="min-w-"]):not(table *) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  :where(main, dialog, [role="dialog"], .fixed.inset-0) .grid:not([class*="min-w-"]):not(table *):is(.grid-cols-2, .grid-cols-3, .grid-cols-4, .grid-cols-5, .grid-cols-6, .grid-cols-7, .grid-cols-8, .grid-cols-9, .grid-cols-10, .grid-cols-12) > :is(div, label, section) {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  /* Los campos de formulario de varias columnas se apilan cuando no caben. */
+  :where(main, dialog, [role="dialog"], .fixed.inset-0) .grid:not([class*="min-w-"]):not(table *):is(.grid-cols-2, .grid-cols-3, .grid-cols-4, .grid-cols-5, .grid-cols-6):has(> :is(label, div, section) :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea)) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Evita que una celda con col-span fuerce columnas implícitas. */
+  :where(main, dialog, [role="dialog"], .fixed.inset-0) .grid:not([class*="min-w-"]):not(table *):is(.grid-cols-2, .grid-cols-3, .grid-cols-4, .grid-cols-5, .grid-cols-6, .grid-cols-7, .grid-cols-8, .grid-cols-9, .grid-cols-10, .grid-cols-12) > [class*="col-span-"] {
+    grid-column: 1 / -1;
+  }
+
+  :where(main, dialog, [role="dialog"], .fixed.inset-0) :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+    font-size: 16px;
+  }
+
+  :where(main, dialog, [role="dialog"], .fixed.inset-0) :is(h1, h2, h3) {
+    overflow-wrap: anywhere;
+  }
+
+  :where(main, dialog, [role="dialog"], .fixed.inset-0) :is(button, a):not(table *):not([class*="whitespace-nowrap"]) {
+    white-space: normal;
+  }
+}

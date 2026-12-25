@@ -1,0 +1,35 @@
+PASO 2. GESTIÓN DE FAMILIAS V2
+==============================
+1. Ejecuta contabilidad_v2_gestion_familias.sql en Supabase SQL Editor.
+   Deben aparecer siete funciones con Autenticado=true y Anonimo=false.
+2. Descomprime este ZIP en la raíz de gestion-socios-web, después de haber
+   instalado los archivos del paso 1. Solo contiene los archivos cambiados.
+3. Prueba en localhost con tu sesión habitual (rol general).
+
+Qué probar:
+- Entra en /familias/13 y /familias/110. Deben volver los botones Editar
+  familia, Trasladar miembros, Añadir miembro, Editar, Cambiar y Quitar.
+- Comprueba que abrir y cancelar los diálogos no cambia ningún dato.
+- Elige miembros y familia destino en el traslado. Puedes pulsar Cancelar
+  para probar la selección sin trasladar a nadie.
+- Si necesitas hacer un traslado real, ejecuta primero
+  comprobar_gestion_familias_v2.sql y guarda el resultado.
+  Después repite esa consulta: FamiliasDescuadradas debe seguir en cero;
+  los totales y el número de movimientos no deben variar por el traslado.
+- Cambiar un titular conserva los pagadores actuales y el histórico.
+- Un traslado mantiene la tarifa, el método, el número de plazos y
+  el pagador salvo que se elija explícitamente otro pagador. No recalcula
+  la tarifa familiar automáticamente.
+- Las remesas ya preparadas se conservan; si se cambia el pagador de un
+  socio con recibos pendientes, el cambio completo se bloquea.
+- Si hay un único miembro restante en origen, se le deja sin familia
+  (se mantienen sus datos económicos). Si queda vacío, se retira el titular.
+- Añadir miembro vincula un socio activo sin familia que ya tenga cuota V2.
+  No le crea otra cuota. Las altas de socios se migrarán en el siguiente paso.
+- Se conserva una copia de compatibilidad de las formas de pago cuando
+  se cambia la configuración; en contabilidad la fuente sigue siendo V2.
+
+IMPORTANTE: no subir todavía a Vercel. No borrar tablas antiguas. Los
+formularios antiguos de alta, reactivación y edición de pagadores en listados
+continúan pendientes de migración. No realizar esas operaciones antiguas.
+Este paquete no modifica ni elimina movimientos de cobro.

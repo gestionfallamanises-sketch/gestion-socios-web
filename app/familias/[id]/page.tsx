@@ -4,6 +4,9 @@ import Link from "next/link";
 import { crearClienteServidorV2 } from "@/lib/supabaseServerV2";
 import { consultarResumenV2 } from "@/lib/contabilidadV2";
 
+import { saldoPendienteVisible, totalesFamiliaV2 } from "@/lib/presentacionV2";
+import TotalesFamiliaV2 from "../../components/TotalesFamiliaV2";
+
 import PrintButton from "../../components/PrintButton";
 import { FamiliaV2Acciones, MiembroV2Acciones } from "../../components/GestionFamiliaV2";
 
@@ -76,34 +79,7 @@ const { data: miembros } = await supabase
     0
   );
 
-  // Los totales visibles corresponden únicamente a socios actualmente activos.
-  // No se modifican cuotas, pagos ni movimientos guardados en Supabase.
-  const numcensActivos = new Set(
-    miembrosAny
-      .filter((socio) => String(socio.Estado || "").trim().toLowerCase() === "activo")
-      .map((socio) => Number(socio.NUMCENS))
-  );
-
-  const cuotasActualesActivos = cuotasActuales.filter((cuota) =>
-    numcensActivos.has(Number(cuota.NUMCENS))
-  );
-
-  const totalCuotas = cuotasActualesActivos.reduce(
-    (total, cuota) => total + Number(cuota.Importe || 0),
-    0
-  );
-
-const resumenCuotasActivos = cuotasActualesActivos;
-
-const totalPagado = resumenCuotasActivos.reduce(
-  (total, cuota) => total + Number(cuota.TotalPagado || 0),
-  0
-);
-
-const totalPendiente = resumenCuotasActivos.reduce(
-  (total, cuota) => total + Number(cuota.Pendiente || 0),
-  0
-);
+  const totales = totalesFamiliaV2(miembrosAny, cuotasActuales);
 
   if (errorCuotas && familia) {
     return <main className="p-8"><Link href="/familias">← Volver a familias</Link><p role="alert" className="mt-4 text-red-900">No se han podido consultar las cuotas V2: {errorCuotas.message}</p></main>;
@@ -245,6 +221,7 @@ const totalPendiente = resumenCuotasActivos.reduce(
     const cuota = cuotaSocio(socio.NUMCENS);
     const estaDeBaja = String(socio.Estado || "").trim().toLowerCase() === "baja";
     const estaActivo = String(socio.Estado || "").trim().toLowerCase() === "activo";
+    const saldo = saldoPendienteVisible(cuota, estaActivo);
 
 
     return (
@@ -345,14 +322,8 @@ const totalPendiente = resumenCuotasActivos.reduce(
             : "—"}
         </td>
 
-<td
-  className={`px-4 py-3 text-right font-medium ${
-    Number(cuota?.Pendiente || 0) > 0
-      ? "text-red-700"
-      : "text-zinc-500"
-  }`}
->
-  {estaDeBaja || !cuota ? "—" : `${Number(cuota.Pendiente).toFixed(2)} €`}
+<td className={`px-4 py-3 text-right font-medium tabular-nums ${saldo.color}`} title={saldo.titulo}>
+  {saldo.texto}
 </td>
 
         <td className="px-4 py-3 text-right">
@@ -371,35 +342,7 @@ const totalPendiente = resumenCuotasActivos.reduce(
         <section className="border border-zinc-200 bg-white shadow-sm">
   <div className="flex flex-col xl:flex-row xl:items-stretch">
 
-    <div className="grid flex-1 grid-cols-2 divide-x divide-zinc-200 md:grid-cols-4">
-      <div className="px-5 py-4">
-        <div className="text-xs uppercase text-zinc-500">Ejercicio</div>
-        <div className="mt-1 text-lg font-semibold text-zinc-900">
-          {ejercicioActual || "-"}
-        </div>
-      </div>
-
-      <div className="px-5 py-4">
-        <div className="text-xs uppercase text-zinc-500">Total cuotas</div>
-        <div className="mt-1 text-lg font-semibold text-zinc-900">
-          {totalCuotas.toFixed(2)} €
-        </div>
-      </div>
-
-      <div className="px-5 py-4">
-        <div className="text-xs uppercase text-zinc-500">Total pagado</div>
-        <div className="mt-1 text-lg font-semibold text-green-700">
-          {totalPagado.toFixed(2)} €
-        </div>
-      </div>
-
-      <div className="px-5 py-4">
-        <div className="text-xs uppercase text-zinc-500">Total pendiente</div>
-        <div className="mt-1 text-lg font-semibold text-red-700">
-          {totalPendiente.toFixed(2)} €
-        </div>
-      </div>
-    </div>
+    <TotalesFamiliaV2 ejercicio={Number(ejercicioActual) || null} totales={totales}/>
 
     <div className="flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-zinc-200 p-4 xl:border-l xl:border-t-0">
 

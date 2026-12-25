@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import VentanaMonederoFlotante from "./VentanaMonederoFlotante";
 import QRCode from "qrcode";
 import { supabase } from "../../lib/supabaseClient";
 
@@ -14,6 +15,7 @@ type Props = {
     saldo: number;
     activo: boolean;
     compacto?: boolean;
+    flotante?: boolean;
     onSaldoChange?: (nuevoSaldo: number) => void;
   };
 
@@ -27,10 +29,12 @@ type Props = {
     saldo,
     activo,
     compacto = false,
+    flotante = false,
     onSaldoChange,
   }: Props) {
 
     const [abierto, setAbierto] = useState(false);
+    const botonAbrir = useRef<HTMLButtonElement | null>(null);
     const [mostrarRecarga, setMostrarRecarga] = useState(false);
     const [importeRecarga, setImporteRecarga] = useState("");
 const [cargando, setCargando] = useState(false);
@@ -375,41 +379,13 @@ ctx.fillText(
     }, 500);
   }
   
-  return (
-    <div
-  className={`relative ${
-    compacto ? "" : "border-l border-b border-zinc-200"
-  }`}
->
-      <button
-        type="button"
-        onClick={() => setAbierto(!abierto)}
-        className="w-full text-left"
-      >
-        {!compacto && (
-  <div className="bg-zinc-100 px-4 py-2 text-xs font-medium uppercase text-zinc-600">
-    Monedero
-  </div>
-)}
+  function cerrarPanel() {
+    setAbierto(false);
+    botonAbrir.current?.focus({preventScroll: true});
+  }
 
-<div
-  className={`flex items-center justify-between text-sm ${
-    compacto ? "gap-2" : "bg-white px-4 py-3"
-  }`}
->
-  <span className="font-medium text-zinc-700">
-    {tieneMonedero ? "Ver monedero" : "Sin monedero"}
-  </span>
-
-          <span className="text-xs text-zinc-500">
-  {abierto ? "▲" : "▼"}
-</span>
-        </div>
-      </button>
-
-      {abierto && (
-  <div className="absolute right-0 top-full z-30 w-[760px] max-w-[90vw] border border-zinc-200 bg-white p-4 shadow-lg">
-    
+  const contenido = (
+    <>
     {!tieneMonedero ? (
       <div>
         <p className="mb-3 text-sm text-zinc-500">
@@ -658,8 +634,34 @@ ctx.fillText(
 </div>
       </>
     )}
-  </div>
-)}
+    </>
+  );
+
+  return (
+    <div className={flotante ? "shrink-0 print:hidden" : `relative ${compacto ? "" : "border-l border-b border-zinc-200"}`}>
+      {flotante ? (
+        <button ref={botonAbrir} type="button" onClick={() => abierto ? cerrarPanel() : setAbierto(true)}
+          aria-expanded={abierto} aria-haspopup="dialog"
+          className={`inline-flex items-center gap-2 whitespace-nowrap border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-800 hover:bg-zinc-50 ${abierto ? "ring-1 ring-red-900" : ""}`}>
+          <span>{tieneMonedero ? "Monedero" : "Sin monedero"}</span>
+          <span aria-hidden="true" className="text-[10px] text-zinc-500">{abierto ? "▲" : "▼"}</span>
+        </button>
+      ) : (
+        <button type="button" onClick={() => setAbierto(!abierto)} className="w-full text-left" aria-expanded={abierto}>
+          {!compacto && <div className="bg-zinc-100 px-4 py-2 text-xs font-medium uppercase text-zinc-600">Monedero</div>}
+          <div className={`flex items-center justify-between text-sm ${compacto ? "gap-2" : "bg-white px-4 py-3"}`}>
+            <span className="font-medium text-zinc-700">{tieneMonedero ? "Ver monedero" : "Sin monedero"}</span>
+            <span className="text-xs text-zinc-500">{abierto ? "▲" : "▼"}</span>
+          </div>
+        </button>
+      )}
+      {abierto && (flotante ? (
+        <VentanaMonederoFlotante titulo={`Monedero · ${nombre} ${apellidos} · N.º ${numcens}`} cerrar={cerrarPanel}>
+          {contenido}
+        </VentanaMonederoFlotante>
+      ) : (
+        <div className="absolute right-0 top-full z-30 w-[760px] max-w-[90vw] border border-zinc-200 bg-white p-4 shadow-lg">{contenido}</div>
+      ))}
     </div>
   );
 }

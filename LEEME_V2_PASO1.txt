@@ -1,0 +1,33 @@
+PASO 1. CONSULTAS DE CONTABILIDAD V2
+===================================
+Archivos basados en la última copia de código que nos has enviado.
+SOLO PARA PROBAR EN LOCAL. No subir todavía a producción hasta migrar
+las operaciones de altas, familias y pagadores.
+
+INSTALACIÓN
+1. Ejecuta contabilidad_v2_consultas_compartidas.sql en Supabase SQL Editor.
+   Debe aparecer Autenticado=true y Anonimo=false.
+2. En la Terminal del proyecto, guarda los cambios y descomprime el ZIP en
+   la raíz del proyecto (donde están app y lib). No reemplaces las carpetas
+   completas: el ZIP contiene únicamente los archivos modificados.
+3. Ejecuta npm run dev y prueba las páginas con una sesión de rol general.
+   Si se estaba ejecutando, refresca la página.
+
+PRUEBAS
+- Socio 439 y 275: nueva tarifa Banda menor 10A.
+- Familia 110: cuota, cobrado y pendiente iguales a su detalle económico V2.
+- Socio 698 y familia 66: comprobar que el recobro de la remesa 8 y la
+  remesa pendiente se mantienen en el historial V2 que ya estaba instalado.
+- Imprimir y Excel de ficha completa: tarifa, cuota y saldo deben coincidir.
+- Listados Cuotas, Familias, Pagadores y Pagador/Socios: comprobar fechas/
+  ejercicio y que se muestran datos V2. Pagadores se muestran en solo lectura.
+- Las antiguas rutas /cuotas y /remesas abren los apartados de V2.
+
+IMPORTANTE
+No se importan de nuevo movimientos, no se escriben saldos ni cuotas y no
+se borran tablas. Los controles que modificaban cuotas antiguas desde el
+detalle familiar se apartan provisionalmente; la edición de tarifa y forma de
+pago sigue disponible en la ficha individual. Las demás rutas de alta y edición
+de miembros, reactivación y pagadores se adaptarán en la siguiente fase.
+No realizar altas, bajas, cambios de miembros/pagador desde los formularios
+antiguos hasta finalizar la migración.

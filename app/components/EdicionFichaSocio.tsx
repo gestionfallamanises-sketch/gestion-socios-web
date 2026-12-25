@@ -3,8 +3,9 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { createBrowserClient } from "@supabase/ssr";
-import { EditarPagoSocioV2, EditarCuentaPagadorV2 } from "@/app/components/EdicionPagoV2";
+import EditorPagoFichaV2 from "@/app/components/EditorPagoFichaV2";
 import LoteriaSocioDesplegable from "@/app/components/LoteriaSocioDesplegable";
+import { datosCuentaParaFicha, ocultarIban } from "@/lib/presentacionV2";
 import { etiquetaCategoriaCargo } from "@/lib/cargos";
 
 type Objeto = Record<string, any>;
@@ -15,6 +16,8 @@ type Props = {
   estado: string;
   socio: Objeto;
   banco: Objeto | null;
+  errorBanco?: string | null;
+  ejercicioActivo?: number;
   formaPago: Objeto | null;
   cuota?: Objeto | null;
   textoPagador?: string;
@@ -61,8 +64,8 @@ function EdicionDatos({seccion,numcens,estado,socio,loteria,actualizado,historia
   // Cabecera gris y valor debajo, como en Gestión económica.
   function bloque(etiqueta: string, contenido: React.ReactNode) {
     return <div className="min-w-0 h-full border-b border-r border-zinc-200">
-      <div className="bg-zinc-100 px-3 py-1 text-xs font-semibold uppercase text-zinc-600">{etiqueta}</div>
-      <div className="min-h-[30px] min-w-0 px-3 py-1 text-sm text-zinc-900 break-words">{contenido}</div>
+      <div className="bg-zinc-50 px-3 pt-1.5 pb-0 text-[11px] font-semibold uppercase leading-tight text-zinc-600">{etiqueta}</div>
+      <div className="min-w-0 px-3 pt-0.5 pb-1.5 text-sm leading-5 text-zinc-900 break-words">{contenido}</div>
     </div>;
   }
   function celda(etiqueta: string, valor: unknown, campo?: string, tipo: "personal" | "config" = "personal", inputType = "text") {
@@ -152,8 +155,8 @@ function EdicionDatos({seccion,numcens,estado,socio,loteria,actualizado,historia
     configuracion: ["Configuración socio", "Comisión, sexo, banda, cargo y lotería"],
     pago: ["Datos de pago", "Banco, forma de pago y cuota actual"],
   };
-  return <section className="mb-3 border border-zinc-200 bg-white">
-    <div className="flex items-center justify-between gap-2 bg-zinc-100 px-4 py-2">
+  return <section className="mb-2 border border-zinc-200 bg-white">
+    <div className="flex items-center justify-between gap-2 bg-zinc-100 px-3 py-1.5">
       <div><h2 className="text-sm font-semibold uppercase tracking-wide text-zinc-700">{titulos[seccion][0]}</h2>
         </div>
       {esBaja ? <span className="text-xs text-zinc-500">Socio dado de baja</span>
@@ -207,7 +210,7 @@ function EdicionDatos({seccion,numcens,estado,socio,loteria,actualizado,historia
           : etiquetaCategoriaCargo(historialCargo?.CategoriaCargo))}
         {bloque("Lotería", editando
           ? <select aria-label="Lotería" value={config.ConLoteria ? "si" : "no"} onChange={e=>setConfig(a=>({...a, ConLoteria:e.target.value === "si"}))} className={campoClase}><option value="si">Sí</option><option value="no">No</option></select>
-          : <div className="min-w-0 [&>div]:!border-0 [&>div]:!rounded-none [&>div]:!shadow-none [&>div]:!p-0 [&>div]:!bg-transparent [&>div>div:first-child]:hidden">
+          : <div className="min-w-0 [&>div]:!border-0 [&>div]:!rounded-none [&>div]:!shadow-none [&>div]:!p-0 [&>div]:!bg-transparent [&>div>div:first-child]:hidden [&>div>div:nth-child(2)]:!p-0">
               <LoteriaSocioDesplegable conLoteria={esSi(socio.ConLoteria)} falla={loteria?.falla || 0} virgen={loteria?.virgen || 0}
                 navidad={loteria?.navidad || 0} nino={loteria?.nino || 0} responsable={loteria?.responsable || "-"} numcens={numcens}/>
             </div>)}
@@ -216,14 +219,20 @@ function EdicionDatos({seccion,numcens,estado,socio,loteria,actualizado,historia
   </section>;
 }
 
-function ResumenPago({numcens,estado,banco,cuota,formaPago,textoPagador,pagadoresExtra=[],actualizado}:Props){
-  const e=Number(cuota?.Ejercicio??formaPago?.Ejercicio??0),activo=texto(estado).toLowerCase()==="activo";
-  const bloque=(label:string,value:unknown)=><div className="min-w-0 border-b border-r border-zinc-200"><div className="bg-zinc-100 px-3 py-1 text-xs font-semibold uppercase text-zinc-600">{label}</div><div className="min-h-[30px] break-words px-3 py-1 text-sm">{value==null||value===""?"—":String(value)}</div></div>;
-  return <section id="datos-pago" className="mb-3 border border-zinc-200 bg-white"><div className="flex flex-wrap items-center justify-between gap-2 bg-zinc-100 px-4 py-2"><h2 className="text-sm font-semibold uppercase tracking-wide text-zinc-700">Datos de pago</h2><div className="flex flex-wrap gap-2 print:hidden">{activo&&!!cuota?.IDCuotaV2&&<EditarPagoSocioV2 numcens={numcens} ejercicio={e} label="Editar cuota / pagador" onGuardado={actualizado}/>}<EditarCuentaPagadorV2 ejercicio={e} pagador={numcens} disabled={!e} onGuardado={actualizado}/></div></div>
+function ResumenPago({numcens,estado,socio,banco,errorBanco,ejercicioActivo,cuota,formaPago,textoPagador,pagadoresExtra=[],actualizado}:Props){
+  const [editando,setEditando]=useState(false);
+  const e=Number(ejercicioActivo??cuota?.Ejercicio??formaPago?.Ejercicio??0),activo=texto(estado).trim().toLowerCase()==="activo";
+  if(editando)return <EditorPagoFichaV2 numcens={numcens} ejercicio={e}
+    editarCuota={activo&&!!cuota?.IDCuotaV2} socio={socio}
+    cancelar={()=>setEditando(false)} guardado={()=>{setEditando(false);actualizado?.();}}/>;
+  const cuenta=datosCuentaParaFicha(socio,banco);
+  const bloque=(label:string,value:unknown)=><div className="min-w-0 border-b border-r border-zinc-200"><div className="bg-zinc-50 px-3 pt-1.5 pb-0 text-[11px] font-semibold uppercase leading-tight text-zinc-600">{label}</div><div className="break-words px-3 pt-0.5 pb-1.5 text-sm leading-5">{value==null||value===""?"—":String(value)}</div></div>;
+  return <section id="datos-pago" className="mb-2 border border-zinc-200 bg-white"><div className="flex flex-wrap items-center justify-between gap-2 bg-zinc-100 px-3 py-1.5"><h2 className="text-sm font-semibold uppercase tracking-wide text-zinc-700">Datos de pago</h2><div className="flex flex-wrap gap-2 print:hidden"><button type="button" className={boton} disabled={!Number.isSafeInteger(e)||e<=0} onClick={()=>setEditando(true)}>Editar</button></div></div>
+    {errorBanco && <p role="alert" className="px-3 py-1 text-xs text-red-900">No se ha podido consultar la cuenta: {errorBanco}</p>}
     <div className="grid grid-cols-2 lg:grid-cols-4">{bloque("Cuota",cuota?.Importe!=null?Number(cuota.Importe).toLocaleString("es-ES",{style:"currency",currency:"EUR"}):null)}{bloque("Tarifa",cuota?.Descripcion||cuota?.IDCuota)}{bloque("Forma de pago",formaPago?.Metodo)}{bloque("Plazos",formaPago?.NumeroPlazos)}</div>
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">{bloque("Pagador asignado",textoPagador)}{bloque("IBAN de la cuenta propia",banco?.IBAN)}{bloque("Titular de la cuenta propia",banco?.TitularCuenta)}{bloque("NIF titular",banco?.NIF_TitularCuenta)}</div>
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">{bloque("Pagador asignado",textoPagador)}{bloque("IBAN de la cuenta propia",cuenta.iban)}{bloque("Titular de la cuenta propia",cuenta.titular)}{bloque("NIF titular",cuenta.nif)}</div>
     {formaPago?.Observaciones&&bloque("Observaciones",formaPago.Observaciones)}
-    {pagadoresExtra.length>0&&<div><div className="bg-zinc-100 px-3 py-1 text-xs font-semibold uppercase text-zinc-600">Pagadores especiales</div>{pagadoresExtra.map((p,i)=><div key={p.ID??i} className="border-b px-3 py-1.5 text-sm"><b>{Number(p.Porcentaje||0)}%</b> · {p.TitularCuenta||"—"} · {p.IBAN||"—"}</div>)}</div>}
+    {pagadoresExtra.length>0&&<div><div className="bg-zinc-50 px-3 pt-1.5 pb-0 text-[11px] font-semibold uppercase leading-tight text-zinc-600">Pagadores especiales</div>{pagadoresExtra.map((p,i)=><div key={p.ID??i} className="border-b px-3 py-1.5 text-sm"><b>{Number(p.Porcentaje||0)}%</b> · {p.TitularCuenta||"—"} · {ocultarIban(p.IBAN)||"—"}</div>)}</div>}
     {!activo&&<p className="px-3 py-2 text-xs text-zinc-600">Socio de baja: se conserva la cuota histórica. La cuenta propia puede seguir siendo utilizada por otros socios.</p>}
   </section>;
 }

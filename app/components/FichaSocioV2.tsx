@@ -3,6 +3,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import Link from "next/link";
 import { createBrowserClient } from "@supabase/ssr";
+import { totalesFamiliaV2 } from "@/lib/presentacionV2";
+import TotalesFamiliaV2 from "@/app/components/TotalesFamiliaV2";
 import EdicionFichaSocio from "@/app/components/EdicionFichaSocio";
 
 const supabase = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!);
@@ -108,6 +110,16 @@ export function EstadoFamiliaV2({numcens,activo}:{numcens:number;activo:boolean}
   if(!activo)return <>Baja</>;
   if(!c)return <>{ctx.cargando||ctx.error?"—":"Sin cuota V2"}</>;
   return <span className={cent(c.Pendiente)>0?"text-red-700":"text-green-700"}>{estado(c)}</span>;
+}
+
+// Mismo cálculo que la página de familia, usando la consulta viva de la ficha V2.
+export function TotalesFichaFamiliaV2({idFamilia,ejercicio}:{idFamilia:number;ejercicio:number}){
+  const ctx=useFicha();
+  if(ctx.cargando||ctx.error)return <Aviso ctx={ctx}/>;
+  if(!ctx.datos||Number(ctx.datos.familia)!==idFamilia||Number(ctx.datos.ejercicio)!==ejercicio){
+    return <p role="alert" className="px-3 py-2 text-xs text-red-900">No se han podido consultar los totales de esta familia para el ejercicio activo.</p>;
+  }
+  return <TotalesFamiliaV2 ejercicio={ctx.datos.ejercicio} totales={totalesFamiliaV2(ctx.datos.miembros,ctx.datos.cuotas)} compacto/>;
 }
 
 // La configuración económica del ejercicio activo se lee y guarda en V2.
