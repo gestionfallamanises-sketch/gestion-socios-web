@@ -10,6 +10,8 @@ const supabase = createBrowserClient(
 
 type Sorteo = "Navidad" | "Niño";
 type Tipo = "FALLA" | "VIRGEN";
+type CampoOrden = "fecha" | "serie";
+type OrdenPremios = { campo: CampoOrden; direccion: "asc" | "desc" };
 type ResumenPremio = {
   Tipo: Tipo;
   PremioPorPapeleta: number | string;
@@ -55,6 +57,115 @@ function interpretarSeries(texto: string): { series: number[]; error: string | n
     }
   }
   return { series: [...serie].sort((a,b) => a-b), error: null };
+}
+
+// El historial visible se pagina de 100 en 100. Para exportar, se vuelven a
+// consultar todas las páginas con los mismos filtros y el mismo RPC de lectura.
+async function consultarPremiosExcel(
+  sorteo: Sorteo, ejercicio: number, tipo: Tipo, serie: number | null, mostrarAnuladas: boolean, orden: OrdenPremios
+): Promise<RegistroPremio[]> {
+  const tamanoPagina = 250; // Máximo admitido por loteria_premios_historial_ordenado.
+  const filas: RegistroPremio[] = [];
+  const ids = new Set<string>();
+  let totalEsperado: number | null = null;
+  do {
+    const { data, error: err } = await (supabase as any).rpc("loteria_premios_historial_ordenado", {
+      p_sorteo: sorteo, p_ejercicio: ejercicio, p_tipo: tipo,
+      p_serie: serie, p_anuladas: mostrarAnuladas,
+      p_offset: filas.length, p_limite: tamanoPagina,
+      p_orden: orden.campo, p_direccion: orden.direccion,
+    });
+    if (err) throw new Error(err.message);
+    const total = Number(data?.total);
+    if (!data || !Array.isArray(data.filas) || data.total == null ||
+        !Number.isSafeInteger(total) || total < 0 || total > 1048575) {
+      throw new Error("No se ha podido obtener un historial válido para Excel.");
+    }
+    if (totalEsperado === null) totalEsperado = total;
+    if (total !== totalEsperado || data.filas.length !== Math.min(tamanoPagina, total - filas.length)) {
+      throw new Error("El historial ha cambiado durante la exportación. Actualiza y vuelve a exportar.");
+    }
+    for (const fila of data.filas as RegistroPremio[]) {
+      const id = String(fila.ID);
+      if (fila.ID == null || ids.has(id)) {
+        throw new Error("El historial ha cambiado durante la exportación. Actualiza y vuelve a exportar.");
+      }
+      ids.add(id);
+      filas.push(fila);
+    }
+  } while (filas.length < (totalEsperado ?? 0));
+  return filas;
+}
+
+// Fechas reales de Excel, sin desplazarlas de día por la zona horaria del equipo.
+function diaExcel(iso: string | null, esInstante = false): number | null {
+  if (!iso) return null;
+  const dia = esInstante
+    ? new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Madrid", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso))
+    : iso.slice(0, 10);
+  const ms = Date.parse(dia + "T00:00:00Z");
+  if (!Number.isFinite(ms)) throw new Error("Hay una fecha de premio inválida.");
+  return ms / 86400000 + 25569;
+}
+
+async function descargarPremiosExcel(
+  filas: RegistroPremio[], sorteo: Sorteo, ejercicio: number,
+  tipo: Tipo, serie: number | null, mostrarAnuladas: boolean, orden: OrdenPremios
+) {
+  const XLSX = await import("xlsx-js-style");
+  const tituloTipo = tipo === "FALLA" ? "Falla" : "Virgen";
+  let pagadas = 0, anuladas = 0, totalCentimos = 0;
+  const registros = filas.map(fila => {
+    const importe = Number(fila.Importe);
+    if (!Number.isFinite(importe)) throw new Error("Hay un importe de premio inválido.");
+    if (fila.FechaAnulacion) anuladas++;
+    else { pagadas++; totalCentimos += Math.round(importe * 100); }
+    return [
+      diaExcel(fila.FechaPago), fila.Serie, importe, fila.Observaciones ?? "",
+      fila.FechaAnulacion ? "Anulada" : "Pagada",
+      diaExcel(fila.FechaAnulacion, true), fila.MotivoAnulacion ?? "",
+    ];
+  });
+
+  const columnas = ["Fecha de pago", "Serie", "Importe", "Observaciones", "Estado", "Fecha de anulación", "Motivo de anulación"];
+  const hoja = XLSX.utils.aoa_to_sheet([columnas, ...registros]);
+  hoja["!cols"] = [{wch:16},{wch:12},{wch:14},{wch:44},{wch:12},{wch:22},{wch:44}];
+  hoja["!autofilter"] = {ref: "A1:G" + (registros.length + 1)};
+  const estiloCabecera = {
+    font: {bold:true, color:{rgb:"FFFFFF"}},
+    fill: {patternType:"solid", fgColor:{rgb:"7F1D1D"}},
+  };
+  const formatoEuros = '#,##0.00 "€"';
+  for (let c = 0; c < columnas.length; c++) {
+    hoja[XLSX.utils.encode_cell({r:0,c})].s = estiloCabecera;
+  }
+  for (let i = 2; i <= registros.length + 1; i++) {
+    if (hoja["A"+i]) hoja["A"+i].z = "dd/mm/yyyy";
+    if (hoja["C"+i]) hoja["C"+i].z = formatoEuros;
+    if (hoja["F"+i]) hoja["F"+i].z = "dd/mm/yyyy";
+  }
+  const hojaResumen = XLSX.utils.aoa_to_sheet([
+    ["CONTROL PREMIOS", sorteo + " · " + tituloTipo],
+    ["Ejercicio", ejercicio],
+    ["Filtro de serie", serie === null ? "Todas" : serie],
+    ["Incluir anuladas", mostrarAnuladas ? "Sí" : "No"],
+    ["Registros exportados", filas.length],
+    ["Papeletas pagadas", pagadas],
+    ["Registros anulados incluidos", anuladas],
+    ["Total pagado (sin anuladas)", totalCentimos / 100],
+    ["Orden", (orden.campo === "fecha" ? "Fecha" : "Serie") + " · " + (orden.direccion === "asc" ? "ascendente" : "descendente")],
+  ]);
+  hojaResumen["!cols"] = [{wch:34},{wch:25}];
+  hojaResumen["A1"].s = estiloCabecera;
+  hojaResumen["B1"].s = estiloCabecera;
+  hojaResumen["B8"].z = formatoEuros;
+  const libro = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(libro, hoja, "Historial");
+  XLSX.utils.book_append_sheet(libro, hojaResumen, "Resumen");
+  const nombre = "premios_" + (sorteo === "Navidad" ? "navidad" : "nino") + "_" +
+    tipo.toLowerCase() + "_" + ejercicio + (serie === null ? "" : "_serie_" + serie) +
+    (mostrarAnuladas ? "_con_anuladas" : "") + ".xlsx";
+  XLSX.writeFile(libro, nombre);
 }
 
 // Totales calculados en la base de datos, no limitados a la página del historial.
@@ -104,6 +215,7 @@ export default function ControlPremiosModal({
   const [observaciones, setObservaciones] = useState("");
   const [busqueda, setBusqueda] = useState("");
   const [mostrarAnuladas, setMostrarAnuladas] = useState(false);
+  const [orden, setOrden] = useState<OrdenPremios>({campo:"fecha", direccion:"desc"});
   const [pagina, setPagina] = useState(0);
   const [revision, setRevision] = useState(0);
   const [historial, setHistorial] = useState<RegistroPremio[]>([]);
@@ -111,6 +223,8 @@ export default function ControlPremiosModal({
   const [cargandoHistorial, setCargandoHistorial] = useState(true);
   const [errorHistorial, setErrorHistorial] = useState("");
   const [guardando, setGuardando] = useState(false);
+  const [exportando, setExportando] = useState(false);
+  const [errorExcel, setErrorExcel] = useState("");
   const [error, setError] = useState("");
   const [mensaje, setMensaje] = useState("");
   const limite = 100;
@@ -123,7 +237,7 @@ export default function ControlPremiosModal({
   const busquedaValida = serieBuscada === null || (/^\d+$/.test(busqueda.trim()) && Number.isSafeInteger(serieBuscada) && serieBuscada > 0 && serieBuscada <= 2147483646);
   const puedeRegistrar = !!ejercicio && !!r && !cargandoResumen && !errorResumen &&
     Number.isFinite(premio) && premioCent > 0 && !lote.error && lote.series.length > 0 &&
-    fechaPago && fechaPago <= hoyMadrid() && !guardando;
+    fechaPago && fechaPago <= hoyMadrid() && !guardando && !exportando;
 
   useEffect(() => {
     const d = dialogo.current;
@@ -140,9 +254,10 @@ export default function ControlPremiosModal({
     setCargandoHistorial(true); setErrorHistorial(""); setHistorial([]);
     async function consultar() {
       try {
-        const { data, error: err } = await (supabase as any).rpc("loteria_premios_historial", {
+        const { data, error: err } = await (supabase as any).rpc("loteria_premios_historial_ordenado", {
           p_sorteo: sorteo, p_ejercicio: ejercicio, p_tipo: tipo,
           p_serie: serieBuscada, p_anuladas: mostrarAnuladas, p_offset: pagina * limite, p_limite: limite,
+          p_orden: orden.campo, p_direccion: orden.direccion,
         });
         if (err) throw new Error(err.message);
         if (!data || !Array.isArray(data.filas)) throw new Error("No se ha podido consultar el historial.");
@@ -155,16 +270,16 @@ export default function ControlPremiosModal({
     }
     void consultar();
     return () => { activo = false; };
-  }, [sorteo, ejercicio, tipo, serieBuscada, busquedaValida, mostrarAnuladas, pagina, revision]);
+  }, [sorteo, ejercicio, tipo, serieBuscada, busquedaValida, mostrarAnuladas, orden.campo, orden.direccion, pagina, revision]);
 
   function cambiarTipo(nuevo: Tipo) {
-    if (guardando || nuevo === tipo) return;
+    if (guardando || exportando || nuevo === tipo) return;
     if (texto.trim() && !window.confirm("¿Cambiar de tipo? Se borrarán las series todavía sin registrar.")) return;
-    setTipo(nuevo); setTexto(""); setBusqueda(""); setPagina(0); setError(""); setMensaje("");
+    setTipo(nuevo); setTexto(""); setBusqueda(""); setPagina(0); setError(""); setMensaje(""); setErrorExcel("");
   }
 
   async function registrar() {
-    if (!puedeRegistrar || !ejercicio || guardando) return;
+    if (!puedeRegistrar || !ejercicio || guardando || exportando) return;
     if (!window.confirm("¿Registrar " + lote.series.length + " papeleta(s) de " + tipo + " como pagadas por " + euros(total) + "? Confirma únicamente el dinero que has entregado.")) return;
     setGuardando(true); setError(""); setMensaje("");
     try {
@@ -184,7 +299,7 @@ export default function ControlPremiosModal({
   }
 
   async function anular(fila: RegistroPremio) {
-    if (guardando || !ejercicio || fila.FechaAnulacion) return;
+    if (guardando || exportando || !ejercicio || fila.FechaAnulacion) return;
     const motivo = window.prompt("¿Anular el pago de la serie " + fila.Serie + " (" + euros(fila.Importe) + ")? Hazlo solo si el registro era erróneo o se ha recuperado el dinero. Escribe el motivo:");
     if (motivo === null) return;
     if (!motivo.trim()) { setError("Indica el motivo de la anulación."); return; }
@@ -200,17 +315,43 @@ export default function ControlPremiosModal({
     finally { setGuardando(false); }
   }
 
+  function ordenarPor(campo: CampoOrden) {
+    if (guardando || exportando) return;
+    setOrden(anterior => ({
+      campo,
+      direccion: anterior.campo === campo
+        ? (anterior.direccion === "asc" ? "desc" : "asc")
+        : (campo === "fecha" ? "desc" : "asc"),
+    }));
+    setPagina(0);
+    setErrorExcel("");
+  }
+
+  async function exportarExcel() {
+    if (!ejercicio || !busquedaValida || guardando || exportando) return;
+    setExportando(true);
+    setErrorExcel("");
+    try {
+      const filas = await consultarPremiosExcel(sorteo, ejercicio, tipo, serieBuscada, mostrarAnuladas, orden);
+      await descargarPremiosExcel(filas, sorteo, ejercicio, tipo, serieBuscada, mostrarAnuladas, orden);
+    } catch (e) {
+      setErrorExcel(e instanceof Error ? e.message : "No se ha podido exportar el Excel.");
+    } finally {
+      setExportando(false);
+    }
+  }
+
   const paginas = Math.max(1, Math.ceil(cantidadHistorial / limite));
 
   return (
     <dialog ref={dialogo} onCancel={e=>{ e.preventDefault(); if(!guardando)onClose(); }} className="fixed inset-0 m-auto max-h-[92vh] w-[96vw] max-w-5xl overflow-auto border-0 bg-white p-0 text-zinc-900 shadow-xl backdrop:bg-black/50">
       <div className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 bg-white p-3">
         <div><h2 className="text-base font-bold text-red-900">Control premios · {sorteo}</h2><p className="text-xs text-zinc-500">Ejercicio {ejercicio ?? "—"}</p></div>
-        <div className="flex items-center gap-2"><button type="button" className={boton} disabled={guardando} onClick={()=>{onCambio();setRevision(v=>v+1);}}>Actualizar</button><button type="button" className={boton} disabled={guardando} onClick={onClose}>Cerrar</button></div>
+        <div className="flex items-center gap-2"><button type="button" className={boton} disabled={guardando||exportando} onClick={()=>{onCambio();setRevision(v=>v+1);}}>Actualizar</button><button type="button" className={boton} disabled={guardando} onClick={onClose}>Cerrar</button></div>
       </div>
       <div className="space-y-3 p-3">
         <div className="flex flex-wrap items-center gap-2">
-          {(["FALLA","VIRGEN"] as Tipo[]).map(t=><button type="button" key={t} disabled={guardando} className={"px-4 py-2 text-sm font-semibold "+(tipo===t?(t==="FALLA"?"bg-red-900 text-white":"bg-blue-900 text-white"):"border border-zinc-300 bg-white text-zinc-700")} onClick={()=>cambiarTipo(t)}>{t==="FALLA"?"Falla":"Virgen"}</button>)}
+          {(["FALLA","VIRGEN"] as Tipo[]).map(t=><button type="button" key={t} disabled={guardando||exportando} className={"px-4 py-2 text-sm font-semibold "+(tipo===t?(t==="FALLA"?"bg-red-900 text-white":"bg-blue-900 text-white"):"border border-zinc-300 bg-white text-zinc-700")} onClick={()=>cambiarTipo(t)}>{t==="FALLA"?"Falla":"Virgen"}</button>)}
           <div className="ml-auto flex flex-wrap items-center gap-4 text-sm">
             <span>Papeletas cobradas: <strong>{r?.CantidadPagada ?? "—"}</strong></span>
             <span>Total pagado: <strong className="text-red-900">{r?euros(r.TotalPagado):"—"}</strong></span>
@@ -247,22 +388,36 @@ export default function ControlPremiosModal({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-bold">Historial de premios</h3>
           <div className="flex flex-wrap items-center gap-2">
-            <input type="text" inputMode="numeric" className={campo+" !w-44 !py-1.5"} aria-label="Buscar número de serie" placeholder="Buscar serie…" value={busqueda} onChange={e=>{setBusqueda(e.target.value);setPagina(0);}}/>
-            <label className="flex items-center gap-1 text-xs"><input type="checkbox" className="accent-red-900" checked={mostrarAnuladas} onChange={e=>{setMostrarAnuladas(e.target.checked);setPagina(0);}}/> Mostrar anuladas</label>
+            <input type="text" inputMode="numeric" className={campo+" !w-44 !py-1.5"} aria-label="Buscar número de serie" placeholder="Buscar serie…" value={busqueda} disabled={exportando} onChange={e=>{setBusqueda(e.target.value);setPagina(0);setErrorExcel("");}}/>
+            <label className="flex items-center gap-1 text-xs"><input type="checkbox" className="accent-red-900" checked={mostrarAnuladas} disabled={exportando} onChange={e=>{setMostrarAnuladas(e.target.checked);setPagina(0);setErrorExcel("");}}/> Mostrar anuladas</label>
+            <button type="button" className={boton} title="Exporta todas las páginas de esta pestaña con los filtros actuales" disabled={!ejercicio||!busquedaValida||guardando||exportando} onClick={()=>void exportarExcel()}>{exportando?"Exportando…":"Exportar Excel"}</button>
           </div>
         </div>
         {!busquedaValida&&<p className="text-xs text-red-900">Introduce un número de serie válido.</p>}
         {errorHistorial&&<p role="alert" className="text-xs text-red-900">{errorHistorial}</p>}
+        {errorExcel&&<p role="alert" className="text-xs text-red-900">{errorExcel}</p>}
         <div className="max-h-[42vh] overflow-auto border border-zinc-200">
           <table className="w-full text-xs">
-            <thead className="sticky top-0"><tr>{["Fecha","Serie","Importe","Observaciones","Estado","Acción"].map(t=><th key={t} className={cab}>{t}</th>)}</tr></thead>
+            <thead className="sticky top-0"><tr>
+              {(["fecha","serie"] as CampoOrden[]).map(campoOrden => (
+                <th key={campoOrden} className={cab} scope="col" aria-sort={orden.campo === campoOrden ? (orden.direccion === "asc" ? "ascending" : "descending") : "none"}>
+                  <button type="button" className="inline-flex items-center gap-1 font-semibold hover:text-red-900 disabled:opacity-40"
+                    disabled={guardando||exportando} onClick={()=>ordenarPor(campoOrden)}
+                    title={"Ordenar por " + campoOrden + (orden.campo === campoOrden ? (orden.direccion === "asc" ? " descendente" : " ascendente") : "")}>
+                    {campoOrden === "fecha" ? "Fecha" : "Serie"}
+                    <span aria-hidden="true">{orden.campo === campoOrden ? (orden.direccion === "asc" ? "↑" : "↓") : "↕"}</span>
+                  </button>
+                </th>
+              ))}
+              {["Importe","Observaciones","Estado","Acción"].map(t=><th key={t} className={cab} scope="col">{t}</th>)}
+            </tr></thead>
             <tbody>{historial.map(x=><tr key={x.ID} className={x.FechaAnulacion?"bg-zinc-100 text-zinc-500":"hover:bg-zinc-50"}>
               <td className={celda}>{fecha(x.FechaPago)}</td>
               <td className={celda+" font-semibold tabular-nums"}>{x.Serie}</td>
               <td className={celda+" tabular-nums "+(x.FechaAnulacion?"line-through":"")}>{euros(x.Importe)}</td>
               <td className={celda}>{x.Observaciones||"—"}{x.FechaAnulacion&&x.MotivoAnulacion&&<span className="block text-[11px]">Anulación: {x.MotivoAnulacion}</span>}</td>
               <td className={celda}>{x.FechaAnulacion?"Anulada":"Pagada"}</td>
-              <td className={celda}>{!x.FechaAnulacion&&<button type="button" className="text-red-900 underline disabled:opacity-40" disabled={guardando} onClick={()=>void anular(x)}>Anular</button>}</td>
+              <td className={celda}>{!x.FechaAnulacion&&<button type="button" className="text-red-900 underline disabled:opacity-40" disabled={guardando||exportando} onClick={()=>void anular(x)}>Anular</button>}</td>
             </tr>)}
             {cargandoHistorial&&<tr><td colSpan={6} className="p-3 text-center text-zinc-500">Cargando historial…</td></tr>}
             {!cargandoHistorial&&!errorHistorial&&busquedaValida&&!historial.length&&<tr><td colSpan={6} className="p-3 text-center text-zinc-500">No hay registros.</td></tr>}
