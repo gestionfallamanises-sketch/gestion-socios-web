@@ -17,6 +17,8 @@ import { exportarExcel as descargarExcel } from "@/lib/excel";
 import PagoModal from "@/app/components/PagoModal";
 import ControlSeriesModal from "@/app/components/ControlSeriesModal";
 import ControlPremiosModal, { useResumenPremios } from "@/app/components/ControlPremiosModal";
+import EntregasBeneficioLoteria from "@/app/components/EntregasBeneficioLoteria";
+import { coincideReciboLoteria } from "@/lib/recibosLoteria";
 
 const entregaVacia = {
   ID: null,
@@ -1516,28 +1518,22 @@ configuracion.BeneficioPapeletaVirgen;
         importeTotal - importePagado
       );
   
-    const textoBusqueda = normalizarTexto(busquedaEntregas);
-  
+    const textoBusqueda = normalizarTexto(busquedaEntregas).trim();
     if (!textoBusqueda) return true;
-  
-    
-const recibos = movimientosEntregas
-.filter((m: any) => Number(m.IDEntrega) === Number(fila.ID))
-.map((m: any) => String(m.Recibo ?? "").trim())
-.filter(Boolean);
 
-const nombreCompleto = normalizarTexto(nombre);
+    const recibos = [
+      ...movimientosEntregas
+        .filter((m: any) => Number(m.IDEntrega) === Number(fila.ID))
+        .map((m: any) => m.Recibo),
+      fila.Recibo,
+    ];
+    if (recibos.some(recibo => coincideReciboLoteria(recibo, textoBusqueda))) return true;
 
-if (/^\d+$/.test(textoBusqueda)) {
-return (
-  recibos.some(
-    (recibo: string) => Number(recibo) === Number(textoBusqueda)
-  ) ||
-  String(fila.NUMCENS ?? "") === textoBusqueda
-);
-}
+    if (/^\d+$/.test(textoBusqueda)) {
+      return String(fila.NUMCENS ?? "") === textoBusqueda;
+    }
 
-return nombreCompleto.includes(textoBusqueda);
+    return normalizarTexto(nombre).includes(textoBusqueda);
 
   });
 
@@ -2678,6 +2674,15 @@ movimientoEditando={movimientoEditando}
       </div>
     )}
   </div>
+
+  {ejercicioActivo ? (
+    <EntregasBeneficioLoteria
+      key={"Niño-" + ejercicioActivo}
+      sorteo="Niño"
+      ejercicio={ejercicioActivo}
+      beneficioTotal={cargando ? null : beneficioSociosFalla + beneficioSociosVirgen}
+    />
+  ) : null}
 
 </section>
 
